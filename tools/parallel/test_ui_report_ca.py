@@ -34,8 +34,8 @@ def cat_rows(me):
     return rows
 
 
-def run(browser, me):
-    page = browser.new_page(viewport={'width': 1500, 'height': 1000}, reduced_motion='reduce')
+def run(browser, me, scale=1):
+    page = browser.new_page(viewport={'width': 1500, 'height': 1000}, reduced_motion='reduce', device_scale_factor=scale)
     errors, calls, plan = [], [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
 

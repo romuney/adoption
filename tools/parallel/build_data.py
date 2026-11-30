@@ -16,6 +16,7 @@ from unicode_empty import rewrite_acceleration
 from audience_people_data import PERSON_MAP_SQL, rewrite_sql as people_sql
 from cluster_sql import rewrite_in
 from catalog_pass import single_pass
+from report_ta_sql import add_ta
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'Единый лист — поставка 2026-10-23 (ускорение через GP)'
@@ -126,6 +127,8 @@ def versioned_sql(text, part):
     if part == 'cat':
         text = single_pass(text)   # строки групп и строки отчётов — одним проходом по парам (catalog_pass.py)
     tables = sorted(set(re.findall(r'\bprod_proteus\.(pa_next_\w+)', text)))
+    # Сохранённая ЦА отчёта — после списка таблиц: pa_next_ta не входит в проверку версии (report_ta_sql.py).
+    text = add_ta(text, part)
     # The marker is an extra protocol row. Never alter business rows or tolerances.
     # Одна проверка по всем таблицам (UNION ALL), а не по запросу на таблицу: на кластере каждый скалярный
     # подзапрос — отдельный поход на все шарды, и выполняются они по очереди. Условие прежнее: ни одной строки

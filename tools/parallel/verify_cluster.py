@@ -73,6 +73,11 @@ def build(db):
     cur = chdb.connect(f'{db}?config-file={config()}').cursor()
     def q(s):
         cur.execute(s); return cur.fetchall()
+    # Сохранённая ЦА отчёта (секция ta шапки): у стенда таблицы нет — пустая, типы как после gp_to_click. Пустая ⇒ ответ прежний.
+    q("""CREATE TABLE IF NOT EXISTS prod_proteus.pa_next_ta (dashboard_id Int64, version Int32, f_org Array(Nullable(String)),
+      f_spec Array(Nullable(String)), f_stream Array(Nullable(String)), f_hq Array(Nullable(String)), f_it Array(Nullable(String)),
+      f_head Array(Nullable(String)), f_adg Array(Nullable(String)), ca_size Nullable(Int32), comment Nullable(String),
+      saved_by Nullable(String), saved_at DateTime, loaded_at DateTime) ENGINE = MergeTree ORDER BY dashboard_id""")
     tabs = [r[0] for r in q("SELECT name FROM system.tables WHERE database='prod_proteus' AND startsWith(name,'pa_next_') AND engine != 'Distributed'")]
     q('CREATE DATABASE IF NOT EXISTS prod_local'); q('CREATE DATABASE IF NOT EXISTS prod_flat')
     for t in tabs:

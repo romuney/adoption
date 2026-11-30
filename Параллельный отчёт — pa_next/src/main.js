@@ -417,7 +417,10 @@
         // Synchronous selection/preview delivery gives the renderer one atomic
         // visual change. Query completion remains independent of this UI state.
         window.dispatchEvent(new window.MessageEvent('message', { data: msg }));
-        ['cat','one'].forEach(restore); status(); deferStatus(); return;
+        ['cat','one'].forEach(restore); status(); deferStatus();
+        // Сохранённая ЦА отчёта: строка ЦА шапки сверяет выбор каталога после его собственной обработки.
+        if (msg.src === 'cat' && ST.taNotify) setTimeout(ST.taNotify, 0);
+        return;
       }
     }
     if (part === 'cat' && msg.type === 'PA_NEXT_INTERNAL_PREV') {
@@ -429,6 +432,8 @@
     window.postMessage(msg, '*');
   }
   var renderers = __RENDERERS__;
+  // Пометки «ЦА» каталога после сохранения / снятия в этой сессии: те же принятые строки, без запроса.
+  ST.taRerenderCat = function () { var a = ST.accepted.cat; if (a && a.generation === ST.generation && ST.mounted.cat) render('cat', a.rows); };
   function render(part, rows) {
     if (part === 'one') ST.preview = null;
     var renderStart = performance.now();

@@ -63,6 +63,12 @@ def main():
         assert names and all(n.startswith('pa_next_') for n in names), names
         referenced.update(names)
         assert "'pa_next_version'" in sql, 'Missing generation guard'
+    # Сохранённая ЦА отчёта: pa_next_ta выгружает отдельная нода pa_next_ta (свой цикл, вне проверки версии) — только в шапке.
+    separate={'pa_next_ta'}
+    head_sql=clean_sql((OUT/manifest['datasets']['head']['path']).read_text())
+    assert all(re.search(r'\bprod_proteus\.'+n+r'\b', head_sql) for n in separate & referenced)
+    assert not any(re.search(r'\bFROM prod_proteus\.'+n+r'\b', head_sql.split("'pa_next_version'")[1]) for n in separate), 'pa_next_ta in version check'
+    referenced-=separate
     assert referenced==exported, ('Missing or unnecessary exports', referenced-exported, exported-referenced)
     required={gp for gp,ch in export_calls}
     while True:

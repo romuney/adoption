@@ -54,6 +54,17 @@ UNION ALL
 SELECT 'md' AS section, '' AS g, {% call H() %}ifNull(toString(toDate(md)), ''){% endcall %} AS k, {% call H() %}ifNull(toString(toDate(ds)), ''){% endcall %} AS parent, toInt64(0) AS n
 FROM prod_proteus.pa_next_md
 UNION ALL
+{# Сохранённая ЦА отчёта (tools/parallel/report_ta_sql.py): строка на отчёт, n — версия. Не входит в проверку версии. #}
+SELECT 'ta' AS section, '' AS g, toString(ta.did) AS k, {% call H() %}toJSONString(ta.j){% endcall %} AS parent, toInt64(ta.ver) AS n
+FROM (
+  SELECT t.dashboard_id AS did, max(toInt64(t.version)) AS ver,
+    {% call H() %}argMax(CAST(tuple(arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_org)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_spec)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_stream)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_hq)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_it)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_head)), arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), t.f_adg)),
+      toString(ifNull(t.saved_by, '')), toString(t.saved_at), toInt64(ifNull(t.ca_size, 0)), toString(ifNull(t.comment, ''))),
+      'Tuple(org Array(String), spec Array(String), stream Array(String), hq Array(String), it Array(String), head Array(String), adg Array(String), by String, at String, size Int64, comment String)'), toInt64(t.version)){% endcall %} AS j
+  FROM prod_proteus.pa_next_ta t
+  GROUP BY t.dashboard_id
+) AS ta
+UNION ALL
 SELECT 'pa_next_version' AS section, 'head' AS g,
   mf.run AS k,
   if(mf.ok AND chk.bad = 0, 'ready', 'loading') AS parent,

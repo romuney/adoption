@@ -96,112 +96,122 @@ def run(browser, me, scale=1):
 
 def main():
     out = []
+    TA_MASK = {'ca_org_f': ['Блок 4'], 'ca_spec_f': ['Спец 1'], 'ca_head_f': ['n']}
     with sync_playwright() as p:
         exe = next((x for x in ['/usr/bin/chromium', '/opt/pw-browsers/chromium'] if Path(x).exists()), None)   # как остальные test_ui_*; облако — /opt/pw-browsers
         browser = p.chromium.launch(executable_path=exe, headless=True)
         page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep = run(browser, OWNER)
-        # 1. Без выбора — подстановки нет; в каталоге пометки «ЦА» (устаревшая — с предупреждением).
+
+        def own(spec, org=('Блок 4',), heads='n'):
+            # свои условия строки «Целевая аудитория» → «Применить»
+            fr.evaluate("([o,sp,h])=>{var s=window.__pvtState.phead;s.draft.org=o;s.draft.spec=sp;s.draft.heads=h;s.taApi.render();}", [list(org), list(spec), heads])
+            fr.locator('[data-caapply]').click(); pump()
+
+        def tab():
+            fr.locator('.pone-sub-tab[data-view="view:path"]').click(); page.wait_for_timeout(120)
+            return fr.locator('.pa-next-ta')
+
+        def alert_has(text):
+            fr.wait_for_function("t=>{var e=document.querySelector('.pa-next-ta-err');return !!e&&e.textContent.indexOf(t)>=0}", arg=text)
+        # 1. Каталог: пометки; без выбора ЦА отчёта не действует.
         assert 'ЦА отчёта' not in bar() and ca_mask() == {}, bar()
         flag = fr.locator('.prb-urow[data-rep="' + REP + '"] .prb-rflag.ta')
         assert flag.count() == 1 and 'v2' in (flag.get_attribute('data-tip') or ''), 'пометка каталога'
         assert fr.locator('.prb-urow[data-rep="' + STALE_REP + '"] .prb-rflag.ta.warn').count() == 1
         assert fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] .prb-rflag.ta').count() == 0
-        out.append('каталог: пометка «ЦА» у отчётов с ЦА, у устаревшей — предупреждение; без выбора ничего не подставляется')
-        # 2. Выбор одного отчёта с ЦА — подстановка тем же путём, что «Применить».
+        out.append('каталог: пометка «ЦА» у отчётов с ЦА, у устаревшей — предупреждение; без выбора ЦА отчёта не действует')
+        # 2. Один отчёт, строка пуста → фильтры = ЦА отчёта, пилюли пустые, бейдж; кнопок ЦА в строке нет.
         click_rep(REP)
-        assert applied() == dict(org=['Блок 4'], spec=['Спец 1'], stream=[], hq=[], it=[], heads='n', adg=[]), applied()
-        assert ca_mask() == {'ca_org_f': ['Блок 4'], 'ca_spec_f': ['Спец 1'], 'ca_head_f': ['n']}, ca_mask()
-        em = fr.locator('.phead-ttl em.ta')
-        assert em.count() == 1 and 'ЦА отчёта · v2' in em.inner_text()
-        save = fr.locator('[data-ta-save]')
-        assert save.get_attribute('aria-disabled') == 'true' and fr.locator('[data-ta-drop]').count() == 1
-        out.append('выбор отчёта с ЦА: условия подставлены и ушли в фильтры ca_*_f, бейдж «ЦА отчёта · v2»; владельцу — «Снять ЦА», сохранять нечего')
-        page.screenshot(path='/tmp/pa-next-report-ca-applied.png')
-        # 3. «Сбросить» — ЦА снята на время; «Вернуть ЦА отчёта» — снова она.
+        assert ca_mask() == TA_MASK, ca_mask()
+        assert applied() == dict(org=[], spec=[], stream=[], hq=[], it=[], heads='', adg=[]), applied()
+        assert 'ЦА отчёта · v2' in fr.locator('.phead-ttl em.ta').inner_text() and 'в ЦА отчёта' in bar()
+        assert fr.locator('.pa-next-head [data-ta-panel],.pa-next-head [data-ta-save]').count() == 0
+        out.append('один отчёт с ЦА, строка пуста: в фильтры ушла ЦА отчёта, пилюли строки пустые, бейдж «ЦА отчёта · v2»; кнопок в строке нет')
+        # 3. Вкладка «Настрой свою ЦА»: ключ, текущая ЦА, что считает панель, сохранять нечего.
+        t = tab()
+        tb = fr.locator('.pone-sub-tab[data-view="view:path"]').inner_text()
+        assert 'Настрой свою ЦА' in tb and fr.locator('svg[data-fn]').count() == 1, tb
+        assert 'Панель считает по ЦА отчёта' in t.inner_text() and 'Ты владелец' in t.inner_text()
+        assert fr.locator('[data-ta-panel=save]').is_disabled()
+        out.append('вкладка «Настрой свою ЦА» (вместо «Путь ЦА»): блок настройки над воронкой; без своих условий сохранять нечего')
+        page.screenshot(path='/tmp/pa-next-report-ca-tab.png')
+        # 4. Свои условия перекрывают ЦА отчёта; «Сбросить» — снова она.
+        own([])
+        assert ca_mask() == {'ca_org_f': ['Блок 4'], 'ca_head_f': ['n']} and fr.locator('.phead-ttl em.ta').count() == 0, ca_mask()
+        assert 'перекрывают ЦА отчёта' in t.inner_text() and fr.locator('.pa-next-ta-chip.del').count() == 1
         fr.locator('[data-careset]').click(); pump()
-        assert ca_mask() == {} and 'ЦА отчёта снята на время' in bar(), bar()
-        fr.locator('[data-ta-restore]').click(); pump()
-        assert ca_mask() == {'ca_org_f': ['Блок 4'], 'ca_spec_f': ['Спец 1'], 'ca_head_f': ['n']}
-        out.append('«Сбросить» снимает ЦА отчёта на время, «Вернуть ЦА отчёта» подставляет её снова')
-        # 4. Устаревшая ЦА подставляется с пометкой «устарела».
+        assert ca_mask() == TA_MASK
+        out.append('свои условия строки перекрывают ЦА отчёта (вкладка это пишет, показывает разницу); «Сбросить» — снова ЦА отчёта')
+        # 5. Устаревшая, отчёт без ЦА, несколько отчётов.
         click_rep(STALE_REP)
         assert 'устарела' in fr.locator('.phead-ttl em.ta').inner_text()
-        # отчёт без ЦА: подстановка снимается (было авто)
         click_rep(PLAIN_REP)
         assert ca_mask() == {} and fr.locator('.phead-ttl em.ta').count() == 0
-        out.append('устаревшая ЦА подставляется с пометкой; переход на отчёт без ЦА возвращает «по правам»')
-        # 5. Несколько отчётов — подсказка, без подстановки.
         click_rep(REP); click_rep(STALE_REP, shift=True)
-        assert 'У 2 из 2 отчётов есть своя ЦА' in bar() and ca_mask() == {}, (bar(), ca_mask())
-        out.append('несколько отчётов: подсказка «У 2 из 2 отчётов есть своя ЦА», ничего не подставлено')
-        # 6. Свои условия → «Не совпадает», сохранение владельцем: вид запроса, 200 → бейдж v3.
-        click_rep(REP)
-        fr.evaluate("(()=>{var s=window.__pvtState.phead;s.draft.spec=['Спец 0'];s.taApi.render();})()")
-        fr.locator('[data-caapply]').click(); pump()
-        assert 'Не совпадает с ЦА отчёта' in bar()
-        assert fr.locator('[data-ta-save]').get_attribute('aria-disabled') is None
-        fr.locator('[data-ta-save]').click()
-        dlg = fr.locator('.pa-next-ta-dlg')
-        dlg.wait_for()
-        assert 'Сейчас у отчёта v2' in dlg.inner_text() and 'Специализация' in dlg.inner_text()
-        dlg.locator('textarea').fill('  Для аналитиков блока 4  ')
+        assert ca_mask() == {} and 'Выбери в каталоге один отчёт' in tab().inner_text()
+        out.append('устаревшая ЦА — «устарела»; отчёт без ЦА — по правам; несколько отчётов — ЦА отчёта не действует, вкладка просит выбрать один')
+        # 6. Сохранение из вкладки: вид запроса, 200 → v3 везде.
+        click_rep(REP); own(['Спец 0']); t = tab()
+        assert not fr.locator('[data-ta-panel=save]').is_disabled()
+        fr.locator('.pa-next-ta-comment').fill('  Для аналитиков блока 4  ')
         plan.append((200, {'ok': True, 'action': 'save', 'dashboard_id': int(REP), 'version': 3, 'saved_by': OWNER, 'saved_at': '2026-11-30T12:00:00Z', 'ca_size': 7, 'sync': 'scheduled'}))
-        dlg.locator('[data-ta-act=send]').click()
-        dlg.wait_for(state='detached')
+        fr.locator('[data-ta-panel=save]').click()
+        fr.wait_for_function("document.querySelector('.pa-next-ta')&&document.querySelector('.pa-next-ta').textContent.indexOf('Сохранено как v3')>=0")
         c = calls[-1]
         assert c['method'] == 'POST' and c['ctype'].startswith('text/plain') and not c['headers'], c
         b = c['body']
         assert b['action'] == 'save' and b['login'] == OWNER and b['dashboard_id'] == int(REP) and b['expected_version'] == 2, b
         assert re.fullmatch(r'[0-9a-f-]{36}', b['request_id']) and b['comment'] == 'Для аналитиков блока 4', b
         assert b['filters'] == {'org': ['Блок 4'], 'spec': ['Спец 0'], 'stream': [], 'hq': [], 'it': [], 'head': ['n'], 'adg': []}, b['filters']
-        assert isinstance(b['ca_size'], int) and 'login' not in b['filters'] and 'master' not in b['filters']
-        assert 'ЦА отчёта · v3' in fr.locator('.phead-ttl em.ta').inner_text() and 'у остальных — в течение 30 минут' in bar()
+        assert isinstance(b['ca_size'], int)
+        assert 'ЦА отчёта · v3' in fr.locator('.phead-ttl em.ta').inner_text()
         assert 'v3' in fr.locator('.prb-urow[data-rep="' + REP + '"] .prb-rflag.ta').get_attribute('data-tip')
-        out.append('сохранение: POST text/plain без своих заголовков, тело по контракту (head, строки по алфавиту, expected_version 2, uuid, ca_size целое); 200 → бейдж v3 и пометка каталога v3')
-        # 7. 409 → текст, «Сохранить поверх v5» с ТЕМ ЖЕ request_id; обрыв сети и 403 — окно и условия на месте.
-        fr.evaluate("(()=>{var s=window.__pvtState.phead;s.draft.spec=[];s.taApi.render();})()")
-        fr.locator('[data-caapply]').click(); pump()
-        fr.locator('[data-ta-save]').click(); dlg.wait_for()
+        out.append('сохранение из вкладки: POST text/plain без своих заголовков, тело по контракту (head, по алфавиту, expected_version 2, uuid, комментарий, ca_size); 200 → «Сохранено как v3», бейдж и пометка v3')
+        # 7. Ошибки: сеть, 403, 409 → «Сохранить поверх v5» (тот же request_id) → replay v6.
+        own([], org=['Блок 4'], heads='')
         plan.extend([('abort',), (403, {'ok': False, 'error': 'not_owner', 'detail': {'owners': ['own3', 'own21']}}),
                      (409, {'ok': False, 'error': 'version_conflict', 'detail': {'current_version': 5, 'saved_by': 'd.sokolov'}}),
                      (200, {'ok': True, 'replay': True, 'action': 'save', 'dashboard_id': int(REP), 'version': 6, 'saved_by': OWNER, 'saved_at': '2026-11-30T12:05:00Z'})])
-        send = dlg.locator('[data-ta-act=send]')
-        send.click(); fr.wait_for_function("document.querySelector('.pa-next-ta-dlg [role=alert]').textContent.indexOf('Не удалось сохранить')>=0")
-        send.click(); fr.wait_for_function("document.querySelector('.pa-next-ta-dlg [role=alert]').textContent.indexOf('own3, own21')>=0")
-        send.click(); fr.wait_for_function("document.querySelector('.pa-next-ta-dlg [role=alert]').textContent.indexOf('d.sokolov сохранил v5')>=0")
-        assert dlg.locator('[data-ta-act=over]').inner_text() == 'Сохранить поверх v5'
-        assert applied()['spec'] == [] and applied()['org'] == ['Блок 4'], 'условия не пропали'
-        dlg.locator('[data-ta-act=over]').click(); dlg.wait_for(state='detached')
+        fr.locator('[data-ta-panel=save]').click(); alert_has('Не удалось сохранить')
+        fr.locator('[data-ta-panel=save]').click(); alert_has('own3, own21')
+        fr.locator('[data-ta-panel=save]').click(); alert_has('d.sokolov сохранил v5')
+        assert fr.locator('[data-ta-panel=over]').inner_text() == 'Сохранить поверх v5'
+        assert applied()['org'] == ['Блок 4'], 'условия не пропали'
+        fr.locator('[data-ta-panel=over]').click()
+        fr.wait_for_function("document.querySelector('.phead-ttl em.ta')&&document.querySelector('.phead-ttl em.ta').textContent.indexOf('v6')>=0")
         ids = {x['body']['request_id'] for x in calls[-4:]}
         assert len(ids) == 1 and calls[-1]['body']['expected_version'] == 5 and calls[-2]['body']['expected_version'] == 3, [x['body']['expected_version'] for x in calls[-4:]]
-        assert 'ЦА отчёта · v6' in fr.locator('.phead-ttl em.ta').inner_text()
-        out.append('ошибки: сеть → «Не удалось сохранить», 403 → список владельцев, 409 → «d.sokolov сохранил v5» и «Сохранить поверх v5»; все попытки окна — один request_id; replay 200 → v6')
-        # 8. Снятие: 200 → бейдж и пометка уходят; следующая версия ожидается от версии снятия.
-        fr.locator('[data-ta-drop]').click(); dlg.wait_for()
+        out.append('ошибки: сеть → «Не удалось сохранить», 403 → владельцы, 409 → «d.sokolov сохранил v5» и «Сохранить поверх v5»; все попытки одного содержимого — один request_id; replay → v6')
+        # 8. Снятие (два нажатия) → бейдж и пометка уходят; следующее сохранение ждёт версию снятия.
+        fr.locator('[data-ta-panel=drop]').click()
+        assert 'Точно снять' in fr.locator('[data-ta-panel=drop]').inner_text()
         plan.append((200, {'ok': True, 'action': 'deactivate', 'dashboard_id': int(REP), 'version': 7, 'saved_by': OWNER, 'saved_at': '2026-11-30T12:10:00Z'}))
-        dlg.locator('[data-ta-act=send]').click(); dlg.wait_for(state='detached')
+        fr.locator('[data-ta-panel=drop]').click()
+        fr.wait_for_function("document.querySelectorAll('.phead-ttl em.ta').length===0")
         b = calls[-1]['body']
         assert b['action'] == 'deactivate' and b['expected_version'] == 6 and set(b) == {'action', 'login', 'request_id', 'dashboard_id', 'expected_version'}, b
-        assert fr.locator('.phead-ttl em.ta').count() == 0 and fr.locator('.prb-urow[data-rep="' + REP + '"] .prb-rflag.ta').count() == 0
-        fr.locator('[data-ta-save]').click(); dlg.wait_for()
+        assert fr.locator('.prb-urow[data-rep="' + REP + '"] .prb-rflag.ta').count() == 0
         plan.append((200, {'ok': True, 'action': 'save', 'dashboard_id': int(REP), 'version': 8, 'saved_by': OWNER, 'saved_at': '2026-11-30T12:15:00Z'}))
-        dlg.locator('[data-ta-act=send]').click(); dlg.wait_for(state='detached')
+        fr.locator('[data-ta-panel=save]').click()
+        fr.wait_for_function("document.querySelector('.pa-next-ta').textContent.indexOf('Сохранено как v8')>=0")
         assert calls[-1]['body']['expected_version'] == 7
-        out.append('снятие: тело без filters / ca_size / comment, бейдж и пометка ушли; новое сохранение ждёт версию снятия (7)')
+        out.append('снятие: два нажатия, тело без filters / ca_size / comment, бейдж и пометка ушли; новое сохранение ждёт версию снятия (7)')
         # 9. Список людей не сохраняется.
         fr.evaluate("(()=>{var s=window.__pvtState.phead;s.draft.people=['u1'];s.draft.peopleMode='login';s.taApi.render();})()")
         fr.locator('[data-caapply]').click(); pump()
-        assert fr.locator('[data-ta-save]').get_attribute('aria-disabled') == 'true'
-        assert 'Списки людей' in (fr.locator('[data-ta-save]').get_attribute('data-tip') or '')
-        out.append('со списком людей кнопка сохранения выключена с объяснением')
+        assert fr.locator('[data-ta-panel=save]').is_disabled() and 'Списки людей' in tab().inner_text()
+        out.append('со списком людей кнопка выключена с объяснением')
         assert not errors, errors
         page.close()
-        # 10. Не владелец: бейдж и подстановка есть, кнопок сохранения нет.
+        # 10. Не владелец: ЦА отчёта действует, во вкладке — кто владельцы, кнопка выключена, запросов нет.
         page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep = run(browser, 'own99')
         click_rep(REP)
-        assert 'ЦА отчёта · v2' in fr.locator('.phead-ttl em.ta').inner_text() and fr.locator('[data-ta-save],[data-ta-drop]').count() == 0
+        assert ca_mask() == TA_MASK
+        t = tab()
+        assert 'Ты не владелец' in t.inner_text() and 'own3, own21, u393' in t.inner_text() and fr.locator('[data-ta-panel=save]').is_disabled()
+        assert fr.locator('[data-ta-panel=drop]').count() == 0
         assert not errors and not calls, (errors, calls)
-        out.append('не владелец: ЦА отчёта подставляется, кнопок сохранения и снятия нет, запросов во флоу нет')
+        out.append('не владелец: ЦА отчёта действует; во вкладке — «Ты не владелец» и список владельцев, кнопка выключена, запросов во флоу нет')
         browser.close()
     for line in out:
         print('PASS:', line)

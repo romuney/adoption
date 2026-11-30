@@ -8,15 +8,47 @@
 # Боевой webhook флоу pa_next_ta_save (задание фронтендеру 30.11.2026, §2). Пишет сразу в боевой журнал DLH.
 TA_URL = 'https://n8n.t-tech.team/webhook/proteus/ta'
 
+C_WRENCH = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E\")"
+
 CSS = (
     '.pa-next-head .phead-ttl b em.ta{color:#0a6b2f;background:#e3f6e9}'
     '.pa-next-head .phead-ttl b em.ta.warn{color:#8a5a00;background:#fffaf1;box-shadow:inset 0 0 0 1px #f0dcb4}'
-    '.pa-next-head .phead-ta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:0 1 auto;min-width:0;font-size:11.5px;color:#454b55}'
-    '.pa-next-head .phead-ta-diff{color:#8a5a00;background:#fffaf1;box-shadow:inset 0 0 0 1px #f0dcb4;border-radius:999px;padding:2px 8px;white-space:nowrap}'
-    '.pa-next-head .phead-ta-hint,.pa-next-head .phead-ta-note{color:#8a909c;line-height:1.3}'
-    '.pa-next-head .phead-ta .phead-btn[aria-disabled=true]{opacity:.45;cursor:default}'
     '.pa-next-cat .prb-rflag.ta{background:#e3f6e9;color:#0a6b2f}'
     '.pa-next-cat .prb-rflag.ta.warn{background:#fffaf1;color:#8a5a00}'
+    # вкладка «Настрой свою ЦА»: гаечный ключ и синий цвет — здесь можно что-то сделать
+    '.pa-next-one .pone-sub-tab[data-view="view:path"]{display:inline-flex;align-items:center;gap:6px}'
+    '.pa-next-one .pone-sub-tab[data-view="view:path"]:not(.active){color:#245FD4;box-shadow:inset 0 0 0 1px #C3D4F5}'
+    '.pa-next-one .pone-sub-tab[data-view="view:path"]::before{content:"";flex:0 0 13px;width:13px;height:13px;background:currentColor;'
+    '-webkit-mask:' + C_WRENCH + ' center/contain no-repeat;mask:' + C_WRENCH + ' center/contain no-repeat}'
+    # блок настройки над воронкой
+    '.pa-next-one .pa-next-ta-col{display:flex;flex-direction:column;gap:12px;flex:0 0 auto;min-width:0}'
+    '.pa-next-ta{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;font:400 12.5px/1.45 Arial,Helvetica,sans-serif;color:#454b55}'
+    '.pa-next-ta-main{display:flex;flex-direction:column;gap:12px;min-width:0}'
+    '.pa-next-ta-card{border:1px solid #e7e9ee;border-radius:10px;padding:10px 14px;background:#fff;min-width:0}'
+    '.pa-next-ta-empty b{display:block;color:#23272e;font-size:13px;margin-bottom:4px}'
+    '.pa-next-ta-k{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:#8a909c;margin:0 0 6px}'
+    '.pa-next-ta-chips+.pa-next-ta-k,.pa-next-ta-size+.pa-next-ta-k{margin-top:8px}'
+    '.pa-next-ta-meta{display:flex;flex-wrap:wrap;gap:2px 12px}.pa-next-ta-meta b{color:#23272e}'
+    '.pa-next-ta-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}'
+    '.pa-next-ta-chip{display:inline-flex;gap:5px;align-items:baseline;border-radius:8px;padding:3px 8px;background:#eef0f3;color:#23272e}'
+    '.pa-next-ta-chip i{font-style:normal;color:#8a909c;font-size:11px}'
+    '.pa-next-ta-chip.add{background:#e3f6e9;color:#0a6b2f}.pa-next-ta-chip.del{background:#fbecec;color:#a12c2c;text-decoration:line-through}'
+    '.pa-next-ta-sub{color:#8a909c;margin-top:6px}.pa-next-ta-size{margin-top:8px}.pa-next-ta-size b{color:#23272e;font-size:14px}'
+    '.pa-next-ta-comment{display:block;width:100%;box-sizing:border-box;margin-top:10px;height:32px;border:1px solid #e7e9ee;border-radius:9px;padding:0 10px;font:400 12.5px Arial,Helvetica,sans-serif;color:#23272e}'
+    '.pa-next-ta-act{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}'
+    '.pa-next-ta-btn{display:inline-flex;align-items:center;gap:7px;height:32px;border-radius:9px;padding:0 14px;font:400 12.5px Arial,Helvetica,sans-serif;border:1px solid transparent;background:transparent;color:#245FD4;cursor:pointer}'
+    '.pa-next-ta-btn.primary{background:#245FD4;color:#fff}.pa-next-ta-btn.primary:hover{background:#1B4AA8}.pa-next-ta-btn[disabled]{opacity:.45;cursor:default}'
+    '.pa-next-ta-status{color:#8a909c;margin-top:4px;min-height:0}.pa-next-ta-err{color:#a12c2c;margin-top:6px;overflow-wrap:anywhere}'
+    '.pa-next-ta-steps{margin:0;padding:0;list-style:none;counter-reset:s}'
+    '.pa-next-ta-steps li{counter-increment:s;position:relative;padding-left:26px;margin-bottom:7px}'
+    '.pa-next-ta-steps li::before{content:counter(s);position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;background:#EAF0FC;color:#245FD4;font:700 11px/18px Arial;text-align:center}'
+    '.pa-next-ta-steps b,.pa-next-ta-note b{color:inherit;font-weight:700}.pa-next-ta-steps b{color:#23272e}'
+    '.pa-next-ta-note{border-radius:9px;padding:7px 10px;margin-top:8px}'
+    '.pa-next-ta-note.ok{background:#e3f6e9;color:#0a6b2f}.pa-next-ta-note.warn{background:#fffaf1;color:#8a5a00;box-shadow:inset 0 0 0 1px #f0dcb4}'
+    '.pa-next-one .pa-next-ta :is(button,input):focus-visible{outline:2px solid #245FD4;outline-offset:2px}'
+    # широкая панель (≥ 1280 px): колонка «блок настройки + карточка ЦА» слева от воронки
+    '@container pa-next-one (min-width:1280px){.pa-next-one .pone-panel-b.path-wrap>.pa-next-ta-col{flex:0 0 clamp(420px,36%,600px)}'
+    '.pa-next-one .pa-next-ta-col>.pone-scopebar{grid-template-columns:minmax(0,1fr)}}'
 )
 
 CAT_FLAG = r'''function taFlag(id) {
@@ -40,16 +72,24 @@ def augment_report_ca_head(source, module_text):
     """шапка: модуль + связки (после augment_head — списки людей уже встроены)"""
     s = _replace(source, 'function orgShort(path)', module_text.replace('__TA_URL__', TA_URL) + '\nfunction orgShort(path)', 'module')
     s = _replace(s, '    function onClick(e) {\n',
-                 '    state.taApi = { render: render, emit: emit, openDd: openDd, overlay: overlay };\n    taBind();\n'
-                 '    function onClick(e) {\n      if (taClick(e, trigger)) return;\n', 'click')
-    s = _replace(s, "      if (trigger(e.target, 'data-caapply')) {\n",
-                 "      if (trigger(e.target, 'data-caapply')) {\n        taManual('apply', d);\n", 'apply')
-    s = _replace(s, "      if (trigger(e.target, 'data-careset')) {\n",
-                 "      if (trigger(e.target, 'data-careset')) {\n        taManual('reset', d);\n", 'reset')
+                 '    state.taApi = { render: render, emit: emit, openDd: openDd, overlay: overlay };\n    taBind();\n    function onClick(e) {\n', 'api')
+    # В фильтры уходит действующая ЦА: свои условия строки, иначе ЦА выбранного отчёта (пилюли строки — только свои).
+    s = _replace(s, '    function fullMask() { return stripMask(state).concat(maskOf(state.applied)); }',
+                 '    function fullMask() { var m = taEffMask(); taState().sent = JSON.stringify(m); return stripMask(state).concat(m); }', 'mask')
+    s = _replace(s, "      paOut('ca', 'aud', CFG.paCols, maskOf(state.applied));", "      paOut('ca', 'aud', CFG.paCols, taEffMask());", 'ca key')
     old = "  var st = pend ? '<em class=\"pend\">не применено</em>' : '<em' + (caAttrsOn(a) ? ' class=\"cond\">по условиям' : '>по правам доступа') + '</em>';"
     s = _replace(s, old, "  var st = taStatus(pend, a) || (" + old[len('  var st = '):-1] + ");", 'status')
-    hook = "<span>настройка для углублённого анализа: кого из сотрудников с AD-логином считаем аудиторией отчётов</span></div>');\n"
-    s = _replace(s, hook, hook + "  h.push(taBarHtml(d, a, pend));\n", 'bar')
+    s = _replace(s, ": 'сотрудников <b>' + nf(MODEL.staff) + '</b>') + '</span>');", ": (taCntHtml() || 'сотрудников <b>' + nf(MODEL.staff) + '</b>')) + '</span>');", 'count')
+    return s
+
+
+def augment_report_ca_one(source):
+    """панель: вкладка «Путь ЦА» → «Настрой свою ЦА»: блок настройки (шапка, window.__paNext.taPanelHtml) над воронкой"""
+    assert source.count("'Путь ЦА'") == 3, 'path tab labels changed'
+    s = source.replace("'Путь ЦА'", "'Настрой свою ЦА'")
+    s = _replace(s, "function pathHtml() {\n  return caCardHtml() + '<div class=\"' + CFG.ns + '-fn-box\">' + funnelHtml() + '</div>';\n}",
+                 "function pathHtml() {\n  var ta = window.__paNext && window.__paNext.taPanelHtml ? window.__paNext.taPanelHtml() : '';\n"
+                 "  return '<div class=\"pa-next-ta-col\">' + ta + caCardHtml() + '</div><div class=\"' + CFG.ns + '-fn-box\">' + funnelHtml() + '</div>';\n}", 'path body')
     return s
 
 

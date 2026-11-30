@@ -66,7 +66,7 @@
     "activity-only scrollbar thumbs with fixed dimensions",
     "report title and help/brand above filters",
     "optional click-only native-header control with fail-open Markdown links",
-    "saved report audience: header section ta, auto-apply for one selected report, owner save/deactivate via n8n webhook (text/plain), catalogue mark"
+    "saved report audience: header section ta; default for one selected report unless own conditions; panel tab «Настрой свою ЦА» with owner save/deactivate via n8n webhook (text/plain); catalogue mark"
   ],
   "brand_sha256": {
     "cross-data-accent-source.png": "1a6ad9e99bf49979b0b27114544f4e78102a9a11e9d89042b9426b8ee73bf309",

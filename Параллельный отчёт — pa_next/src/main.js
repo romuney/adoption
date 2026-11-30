@@ -434,6 +434,11 @@
   var renderers = __RENDERERS__;
   // Пометки «ЦА» каталога после сохранения / снятия в этой сессии: те же принятые строки, без запроса.
   ST.taRerenderCat = function () { var a = ST.accepted.cat; if (a && a.generation === ST.generation && ST.mounted.cat) render('cat', a.rows); };
+  // Вкладка «Настрой свою ЦА» панели: состояние отправки и ответ флоу — без запроса, только когда вкладка открыта.
+  ST.taRerenderOne = function () {
+    var a = ST.accepted.one, v = window.__pvtState && window.__pvtState.pone && window.__pvtState.pone.view;
+    if (v === 'path' && a && current('one') && !ST.preview && ST.mounted.one) render('one', a.rows);
+  };
   function render(part, rows) {
     if (part === 'one') ST.preview = null;
     var renderStart = performance.now();

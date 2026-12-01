@@ -1,0 +1,97 @@
+title: Proteus Adoption NEXT — ЦА отчётов (каждые 30 минут)
+paragraphs:
+- title: Как запускать эту ноду
+  shebang: md
+  code: 'Нода сохранённых ЦА отчётов PA NEXT. Отдельная от ежедневной ноды pa_next (файл 1): расписание — КАЖДЫЕ 30 МИНУТ,
+    параллельные запуски запрещены (запуск идёт секунды). Читает журнал dl.usr_cross_data.pa_next_ta_event (DLH, пишет n8n-флоу
+    pa_next_ta_save), собирает строку на отчёт с действующей ЦА и выгружает в prod_proteus.pa_next_ta. Таблица маленькая —
+    каждый запуск пересобирает её целиком. Первый запуск — ДО замены SQL шапки (файл 3): шапка читает эту таблицу. Если параграф
+    «Собрать действующие ЦА» пишет «relation pa_next_ta_raw does not exist» — put_df положил таблицу в другую схему (её печатает
+    параграф выше): поправь имя в FROM на схема.pa_next_ta_raw и запусти ноду ещё раз.'
+  isEnabled: true
+- title: Установка dal-client
+  shebang: python_magic
+  code: '%pip install dal-client'
+  isEnabled: true
+- title: Журнал ЦА из DLH → GP
+  shebang: python
+  code: |
+    from dal_client import query as dal
+
+    # Журнал ЦА отчётов (DLH, пишет только n8n-флоу pa_next_ta_save) → GP pa_next_ta_raw.
+    # Массивы условий — JSON-строками: так они без потерь проходят через pandas и put_df; в GP — снова массивы (параграф ниже).
+    df = dal.get_df(
+        datasource='dlh',
+        query="""
+            SELECT
+                event_id, request_id, dashboard_id, action, version,
+                json_format(CAST(coalesce(f_org, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_org,
+                json_format(CAST(coalesce(f_spec, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_spec,
+                json_format(CAST(coalesce(f_stream, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_stream,
+                json_format(CAST(coalesce(f_hq, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_hq,
+                json_format(CAST(coalesce(f_it, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_it,
+                json_format(CAST(coalesce(f_head, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_head,
+                json_format(CAST(coalesce(f_adg, CAST(ARRAY[] AS ARRAY(VARCHAR))) AS JSON)) AS f_adg,
+                ca_size, coalesce(comment, '') AS comment, lower(saved_by) AS saved_by,
+                format_datetime(saved_at AT TIME ZONE 'Europe/Moscow', 'yyyy-MM-dd HH:mm:ss') AS saved_at
+            FROM dl.usr_cross_data.pa_next_ta_event
+        """,
+    )
+    print(f'PA NEXT TA: событий в журнале {len(df)}')
+
+    dal.put_df(df=df, table='pa_next_ta_raw', datasource='gp', if_exists='replace')
+
+    # Где put_df создал таблицу: следующий GP-параграф ищет её в рабочей схеме ноды. Схема другая — см. «Как запускать».
+    where = dal.get_df(datasource='gp', query="SELECT table_schema FROM information_schema.tables WHERE table_name = 'pa_next_ta_raw'")
+    print('PA NEXT TA: pa_next_ta_raw записана в схему', ', '.join(where['table_schema'].astype(str)))
+  isEnabled: true
+- title: Собрать действующие ЦА → pa_next_ta
+  shebang: gp
+  code: |
+    SELECT set_config('search_path', CASE
+        WHEN current_schema() IS NOT NULL
+         AND current_schema() NOT IN ('usr_cross_data', 'pg_catalog', 'information_schema')
+         AND current_schema() NOT LIKE 'pg_temp_%'
+        THEN quote_ident(current_schema()) ELSE '' END, false);
+
+    -- Последняя версия на отчёт; deactivate → отчёт выпадает. Две строки одной версии бывают, только если два владельца
+    -- сохранили в одну секунду (условная вставка в DLH не сериализуется): побеждает более поздняя.
+    -- «Значение исчезло из структуры» проверяет отчёт по свежему штату (шапка), не здесь.
+    DROP TABLE IF EXISTS pa_next_ta;
+    CREATE TABLE pa_next_ta AS
+    SELECT dashboard_id::bigint AS dashboard_id, version::int AS version,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_org, ''), '[]')::json))::text[] AS f_org,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_spec, ''), '[]')::json))::text[] AS f_spec,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_stream, ''), '[]')::json))::text[] AS f_stream,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_hq, ''), '[]')::json))::text[] AS f_hq,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_it, ''), '[]')::json))::text[] AS f_it,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_head, ''), '[]')::json))::text[] AS f_head,
+           ARRAY(SELECT json_array_elements_text(coalesce(nullif(f_adg, ''), '[]')::json))::text[] AS f_adg,
+           ca_size::int AS ca_size, comment::text AS comment, saved_by::text AS saved_by,
+           saved_at::timestamp AS saved_at, now()::timestamp AS loaded_at
+    FROM (
+        SELECT r.*, row_number() OVER (PARTITION BY dashboard_id ORDER BY version::int DESC, saved_at DESC, event_id DESC) AS rn
+        FROM pa_next_ta_raw r
+    ) t
+    WHERE rn = 1 AND action = 'save'
+    DISTRIBUTED BY (dashboard_id);
+    ANALYZE pa_next_ta;
+
+    -- Контроль: одна строка на отчёт. Ошибка здесь останавливает ноду до выгрузки.
+    DO $$
+    BEGIN
+      IF (SELECT count(*) <> count(DISTINCT dashboard_id) FROM pa_next_ta) THEN
+        RAISE EXCEPTION 'pa_next_ta: больше одной строки на отчёт';
+      END IF;
+    END $$;
+  isEnabled: true
+- title: Выгрузить pa_next_ta в ClickHouse
+  shebang: python_condition
+  code: |
+    # Тот же поддерживаемый gp_to_click, что в ежедневной ноде pa_next. Ошибка не перехватывается.
+    # В manifest pa_next эта нода НЕ пишет и _pa_next_run не ставит: у ЦА свой цикл, отчёт не включает её в проверку версии.
+    import proteus_py.database.clickhouse as ppy
+    ppy.gp_to_click('pa_next_ta', 'prod_proteus.pa_next_ta',
+                    order_by_columns='(dashboard_id)', array_type_cast=True)
+    print('PA NEXT TA: prod_proteus.pa_next_ta выгружена')
+  isEnabled: true

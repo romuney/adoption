@@ -78,6 +78,12 @@ def main():
     assert created<=required, ('Unnecessary GP products',created-required)
     for file in OUT.glob('*.js'):
         subprocess.run(['node','--check',str(file)],check=True)
+    # Нода ЦА отчётов (каждые 30 минут): Python разбирается, выгрузка — ровно pa_next_ta, manifest не трогает.
+    ta = yaml.safe_load((OUT/'1a. Helicopter — pa_next_ta (ЦА отчётов, каждые 30 минут).yaml').read_text())
+    for p in ta['paragraphs']:
+        if p['shebang'] in ('python','python_condition'): ast.parse(p['code'])
+    ta_code = '\n'.join(p['code'] for p in ta['paragraphs'])
+    assert re.findall(r"gp_to_click\('(\w+)', '([\w.]+)'", ta_code) == [('pa_next_ta', 'prod_proteus.pa_next_ta')] and 'pa_next_manifest' not in ta_code
     print(f'PASS isolation: {len(created)} GP tables, {len(exported)} CH tables; complete export/dependency closure')
     print('PASS source provenance, loading/data/ready order, YAML Python parsing, SQL namespace, JS syntax')
     print('Static gate is not a guarantee of Greenplum/Helicopter compatibility or concurrent-run safety.')

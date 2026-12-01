@@ -26,7 +26,7 @@ CREATE TABLE <catalog>.<schema>.pa_next_ta_event (
 WITH (format = 'PARQUET');
 
 -- Права учётки n8n: SELECT + INSERT на эту таблицу, SELECT на таблицу владельцев дашбордов.
--- Права ноды pa_next_ta (файл 6): SELECT на эту таблицу.
+-- Права ноды pa_next_ta (файл 1a поставки pa_next): SELECT на эту таблицу.
 
 -- Проверка после первых сохранений: текущая ЦА по отчётам
 -- SELECT * FROM (

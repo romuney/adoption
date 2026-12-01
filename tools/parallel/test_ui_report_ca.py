@@ -34,7 +34,7 @@ def cat_rows(me):
     return rows
 
 
-def run(browser, me, scale=1):
+def run(browser, me, scale=1, head_mut=None, wait=True):
     page = browser.new_page(viewport={'width': 1500, 'height': 1000}, reduced_motion='reduce', device_scale_factor=scale)
     errors, calls, plan = [], [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -55,11 +55,14 @@ def run(browser, me, scale=1):
     for part, data in [('cat', cat_data), ('one', transport_rows['one'])]:
         page.locator('iframe[name="' + part + '"]').evaluate('(el,html)=>el.srcdoc=html', doc(part, transport_scripts[part], data))
     html = ('<!doctype html><html><head><meta charset="utf-8"><style>html,body{height:100%;margin:0}div[_echarts_instance_]{height:100%;position:relative}</style></head><body>'
-            '<div _echarts_instance_="x"></div><script>var data=' + json.dumps(head_rows(), ensure_ascii=False) + ';var emitted=[];var applyCrossFilter=function(m){emitted.push(m)};</script>'
+            '<div _echarts_instance_="x"></div><script>var data=' + json.dumps((head_mut or (lambda r: r))(head_rows()), ensure_ascii=False) + ';var emitted=[];var applyCrossFilter=function(m){emitted.push(m)};</script>'
             '<script>' + transport_scripts['head'].replace('</script', '<\\/script') + '</script></body></html>')
     page.locator('iframe[name=report]').evaluate('(el,html)=>el.srcdoc=html', html)
     fr = page.frame(name='report')
-    fr.wait_for_selector('.pa-next-ready', timeout=30000)
+    if wait:
+        fr.wait_for_selector('.pa-next-ready', timeout=30000)
+    else:
+        fr.wait_for_selector('.pa-next-shell', timeout=30000)
 
     def pump():
         # ответить загрузчикам на текущие маски, пока есть запросы в полёте

@@ -156,6 +156,15 @@ def versioned_sql(text, part):
             requests += "{% for item in filter_values('pa_next_" + owner + "_req') %}{% if not PA_REQ.seen %}{% set PA_REQ.value = item|string %}{% set PA_REQ.seen = true %}{% endif %}{% endfor %}\n"
             requests += "UNION ALL\nSELECT 'pa_next_request' AS section, '" + owner + "' AS g,\n"
             requests += r'''  '{{ PA_REQ.value.replace("\\", "\\\\").replace("'", "''") }}' AS k, '' AS parent, toInt64(0) AS n''' + '\n'
+    if part in ('cat', 'one'):
+        # Опрос готовности (01.12): токен шапки «probe:…» → только служебные строки (версия + эхо токенов), без расчёта.
+        # Отчёт шлёт его во время ежедневной выгрузки, чтобы не ждать ручного обновления и не гонять тяжёлый SQL.
+        # Обычный токен не начинается с «probe:» → текст расчёта прежний (регресс verify_cluster.py).
+        probe = ("{% set PA_PROBE = namespace(on=false) %}{% for item in filter_values('pa_next_head_req') %}"
+                 "{% if (item|string)[:6] == 'probe:' %}{% set PA_PROBE.on = true %}{% endif %}{% endfor %}\n")
+        lead = '\nUNION ALL\n'
+        assert marker.startswith(lead)
+        return probe + '{% if not PA_PROBE.on %}' + text.rstrip().rstrip(';') + lead + '{% endif %}' + marker[len(lead):] + requests, tables
     return text.rstrip().rstrip(';') + marker + requests, tables
 
 

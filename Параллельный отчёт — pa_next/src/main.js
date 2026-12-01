@@ -387,6 +387,7 @@
       if (!ST.commandError[retrySource] && retry) retry.parentNode.removeChild(retry);
       if (!ready) issues.push(partial ? 'Доступные показатели готовы; остальные детали догружаются.' : (part === 'cat' ? 'Каталог: ' : 'Показатели: ') + message);
     });
+    recoverRender();
     var node = shell.querySelector('.pa-next-status');
     if (!issues.length && !ST.performance.ready) { ST.performance.ready = true; timing('initial-ready'); }
     var summary = issues.length ? issues.join(' ') : 'Отчёт загружен';
@@ -451,14 +452,113 @@
     // Centre the grip after each mount, including a catalogue arriving last.
     ST.interaction.refresh();
   }
+  // ---------- Ежедневная выгрузка витрин (01.12) ----------
+  // Нода pa_next каждый день ~25 минут перезаливает таблицы (manifest = loading), начало — когда готов источник (с 7 до
+  // 12 часов). Ответ «не готово» или части разных загрузок → экран обновления и опрос готовности: токен шапки «probe:…»
+  // (SQL каталога и панели отвечают на него только версией, ~0,04 с) — новый ключ кэша Proteus, то есть свежий ответ.
+  // Готово и совпадает с шапкой → каталог и панель перезапрашиваются сами. Шапка старше → «обнови страницу»: свой
+  // датасет основной чарт перезапросить не может.
+  var RECOVER_STEPS = [4000, 15000, 30000, 60000];
+  function hm(t) { var d = new Date(t); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+  function headBase() { return (ST.masks.head || []).filter(function (f) { return f.column !== 'pa_next_head_req' && f.column !== 'pa_nonce'; }); }
+  function recoverStart() {
+    if (ST.recover) return;
+    ST.recover = { phase: 'loading', started: Date.now(), tries: 0, last: 0, next: 0, req: null, timer: null };
+    recoverSchedule(); recoverRender();
+  }
+  function recoverSchedule() {
+    var r = ST.recover; if (!r || r.phase !== 'loading') return;
+    clearTimeout(r.timer);
+    var delay = RECOVER_STEPS[Math.min(r.tries, RECOVER_STEPS.length - 1)];
+    r.next = Date.now() + delay; r.timer = setTimeout(probeNow, delay);
+  }
+  function probeNow() {
+    var r = ST.recover; if (!r || r.phase !== 'loading') return;
+    if (!ST.apply) { r.phase = 'noapply'; recoverRender(); return; }
+    var seq = ++ST.seq;
+    r.req = 'probe:' + ST.session + '-' + seq; r.last = Date.now(); r.tries++;
+    timing('probe', 'main');
+    ST.apply(headBase().concat([{ column: 'pa_next_head_req', operator: 'IN', value: [r.req] }]));
+    recoverSchedule(); recoverRender();
+  }
+  // Ответ на опрос готовности (от каталога или панели — первый из двух). true — это служебный ответ, не данные.
+  function probeAnswer(rows) {
+    var tok = '';
+    rows.forEach(function (x) { if (x.section === 'pa_next_request' && x.g === 'head') tok = String(x.k || ''); });
+    if (tok.slice(0, 6) !== 'probe:') return false;
+    var r = ST.recover; if (!r || r.req !== tok) return true;
+    r.req = null;
+    var g = version(rows);
+    if (!g) { recoverRender(); return true; }
+    clearTimeout(r.timer);
+    if (ST.generation && g === ST.generation) { ST.recover = null; recoverRender(); reaskFresh(); return true; }
+    r.phase = 'refresh'; recoverRender(); return true;
+  }
+  // Данные готовы и той же загрузки, что шапка: свежий запрос каталога и панели (новый токен — мимо кэша).
+  function reaskFresh() {
+    var seq = ++ST.seq, mask = headBase().concat([{ column: 'pa_next_head_req', operator: 'IN', value: [ST.session + '-' + seq] }]);
+    ST.masks.head = mask;
+    ['cat', 'one'].forEach(function (p) { ST.flight[p] = register(p); delete ST.error[p]; });
+    ST.started = Date.now(); ST.apply(mask); status();
+  }
+  var UPDATE_SVG = '<svg class="pa-next-update-ill" width="176" height="104" viewBox="0 0 176 104" aria-hidden="true">' +
+    '<rect x=".5" y=".5" width="175" height="103" rx="14" fill="#f4f7fd" stroke="#e1e8f5"/>' +
+    '<line x1="20" y1="84" x2="124" y2="84" stroke="#d9e2f3" stroke-width="1.5"/>' +
+    '<rect x="24" y="58" width="14" height="26" rx="3" fill="#C4D5F6"/><rect x="44" y="44" width="14" height="40" rx="3" fill="#8AAAEC"/>' +
+    '<rect x="64" y="50" width="14" height="34" rx="3" fill="#8AAAEC"/><rect x="84" y="32" width="14" height="52" rx="3" fill="#4A7BE0"/>' +
+    '<rect class="pa-next-update-grow" x="104" y="22" width="14" height="62" rx="3" fill="#245FD4"/>' +
+    '<g class="pa-next-update-spin"><circle cx="148" cy="30" r="13" fill="none" stroke="#C4D5F6" stroke-width="3"/>' +
+    '<path d="M148 17a13 13 0 0 1 13 13" fill="none" stroke="#245FD4" stroke-width="3" stroke-linecap="round"/></g>' +
+    '<rect x="134" y="58" width="28" height="5" rx="2.5" fill="#d9e2f3"/><rect x="134" y="68" width="20" height="5" rx="2.5" fill="#d9e2f3"/></svg>';
+  var READY_SVG = '<svg class="pa-next-update-ill" width="176" height="104" viewBox="0 0 176 104" aria-hidden="true">' +
+    '<rect x=".5" y=".5" width="175" height="103" rx="14" fill="#f1faf4" stroke="#d3eedd"/>' +
+    '<line x1="20" y1="84" x2="124" y2="84" stroke="#d3eedd" stroke-width="1.5"/>' +
+    '<rect x="24" y="58" width="14" height="26" rx="3" fill="#C4D5F6"/><rect x="44" y="44" width="14" height="40" rx="3" fill="#8AAAEC"/>' +
+    '<rect x="64" y="50" width="14" height="34" rx="3" fill="#8AAAEC"/><rect x="84" y="32" width="14" height="52" rx="3" fill="#4A7BE0"/>' +
+    '<rect x="104" y="22" width="14" height="62" rx="3" fill="#245FD4"/>' +
+    '<circle cx="148" cy="30" r="15" fill="#12b048"/><path d="M141 30l5 5 9-10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function recoverRender() {
+    var el = shell.querySelector('.pa-next-update'), r = ST.recover;
+    if (!r) { if (el) el.parentNode.removeChild(el); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'pa-next-update'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); shell.appendChild(el); }
+    var key = r.phase + '|' + (ST.generation ? 1 : 0);
+    if (el.getAttribute('data-key') !== key) {
+      el.setAttribute('data-key', key);
+      var body;
+      if (r.phase === 'refresh') {
+        body = READY_SVG + '<h2>Свежие данные готовы</h2>' +
+          '<p>Обнови страницу — <b>Cmd+R</b> или <b>F5</b>. Отчёт откроется с новыми цифрами.</p>' +
+          '<small>Если после обновления снова этот экран — в меню дашборда «⋯» выбери «Обновить дашборд»: так Proteus не возьмёт старый ответ из кэша.</small>';
+      } else {
+        body = UPDATE_SVG + '<h2>Идёт ежедневное обновление данных</h2>' +
+          '<p>Витрины отчёта перезаливаются — обычно это около <b>25 минут</b>. Пока загрузка идёт, цифры не показываем, чтобы не смешать старые и новые.</p>' +
+          '<p>' + (ST.generation ? '<b>Вкладку можно не закрывать:</b> отчёт сам проверяет готовность и подхватит свежие данные.'
+            : '<b>Вкладку можно не закрывать:</b> когда данные будут готовы, здесь появится подсказка. Или загляни через 25 минут.') + '</p>' +
+          '<div class="pa-next-progress" aria-hidden="true"><i></i></div>' +
+          '<div class="pa-next-update-foot"><small class="pa-next-update-when"></small>' +
+          (r.phase === 'noapply' ? '' : '<button type="button" data-pa-next-probe="1">Проверить сейчас</button>') + '</div>';
+      }
+      el.innerHTML = '<div class="pa-next-update-card">' + body + brandImage(false) + '</div>';
+    }
+    var band = ST.visibleBand || { top: 0, bottom: window.innerHeight };
+    el.style.paddingTop = Math.max(24, band.top + 40) + 'px';
+    var when = el.querySelector('.pa-next-update-when');
+    if (when) {
+      var mins = Math.floor((Date.now() - r.started) / 60000), left = Math.max(0, Math.round((r.next - Date.now()) / 1000));
+      var text = r.phase === 'noapply' ? 'Открой отчёт на дашборде: проверка готовности недоступна.'
+        : 'Ждём ' + (mins ? mins + ' мин' : 'меньше минуты') + (r.last ? ' · проверили в ' + hm(r.last) : '') + (r.req ? ' · проверяем…' : ' · следующая проверка через ' + left + ' с');
+      if (when.textContent !== text) when.textContent = text;
+    }
+  }
   function receive(part, rows, serial) {
+    if (probeAnswer(rows)) return;
     var request = responseKey(part, rows), record = request === null ? null : ST.issued[part][request];
     // Complete even an obsolete choice. It must never overwrite the current UI.
     var completed = ST.flight[part] && ST.flight[part].request === request;
     if (completed) delete ST.flight[part];
     var g = version(rows);
-    if (!g) { ST.error[part] = 'Обновление витрин не завершено. Дождись публикации и принудительно обнови все чарты дашборда.'; status(); return; }
-    if (g !== ST.generation) { ST.error[part] = 'Части отчёта относятся к разным загрузкам. После завершения ноутбука принудительно обнови все чарты дашборда: обычная перезагрузка страницы может сохранить кэш.'; status(); return; }
+    if (!g) { ST.error[part] = 'Идёт ежедневное обновление данных — отчёт сам подхватит его.'; recoverStart(); status(); return; }
+    if (g !== ST.generation) { ST.error[part] = 'Части отчёта относятся к разным загрузкам — проверяем, какие данные свежие.'; recoverStart(); status(); return; }
     if (!record || record.generation !== g || !echoMatches(part, rows, record.expected)) {
       if (!ST.mounted[part]) ST.error[part] = 'Фильтры сохранены от прежнего окна отчёта. Сбрось фильтры дашборда и обнови всю страницу.';
       flush(); deferStatus(); return;
@@ -468,6 +568,8 @@
     timing('rows-accepted', part, Date.now() - record.time, rows.length);
     var commandSource = part === 'cat' ? 'one' : 'cat';
     if (!ST.commandError[commandSource] || completed) delete ST.error[part];
+    // Нормальный ответ этой загрузки пришёл сам (Proteus перезапросил) — экран обновления больше не нужен.
+    if (ST.recover && ST.recover.phase === 'loading' && !ST.error.cat && !ST.error.one) { clearTimeout(ST.recover.timer); ST.recover = null; recoverRender(); }
     if (completed && ST.commandError[commandSource]) { delete ST.commandError[commandSource]; delete ST.pending[commandSource]; }
     var old = ST.cache[part].filter(function (x) { return x.key === record.key; })[0];
     // A duplicate ASK/ROWS does not rebuild an already visible renderer.
@@ -519,15 +621,25 @@
     ST.started = Date.now(); send(src, 'COMMAND', ST.pending[src]); status();
   };
   shell.addEventListener('click', ST.retry);
+  if (ST.probeClick) shell.removeEventListener('click', ST.probeClick);
+  ST.probeClick = function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-pa-next-probe]'); if (!b || !ST.recover || ST.recover.req) return;
+    clearTimeout(ST.recover.timer); probeNow();
+  };
+  shell.addEventListener('click', ST.probeClick);
+  // Перезапуск скрипта (новые данные шапки): таймер опроса — от новых функций.
+  if (ST.recover && ST.recover.phase === 'loading') { clearTimeout(ST.recover.timer); ST.recover.req = null; recoverSchedule(); }
   var head = typeof data !== 'undefined' && Array.isArray(data) ? data : [], gen = version(head);
   if (ST.generation !== gen) {
     ST.cache = { cat: [], one: [] }; ST.accepted = {}; ST.issued = { cat: {}, one: {} };
     ST.received = {}; ST.flight = {}; ST.preview = null; ST.lastRows = {};
   }
   ST.generation = gen;
+  // Шапка пришла готовой, пока шло восстановление: у загрузчиков могут лежать ответы опроса — свежий запрос.
+  if (gen && ST.recover) { clearTimeout(ST.recover.timer); ST.recover = null; recoverRender(); if (ST.apply) reaskFresh(); }
   ['cat','one'].forEach(function (part) { if (!ST.issued[part][requestKey(part, ST.masks)]) register(part); });
   if (gen) render('head', head);
-  else shell.querySelector('[data-pa-next-host="head"]').textContent = 'Витрины pa_next ещё не опубликованы. Заверши запуск ноутбука и принудительно обнови все чарты дашборда.';
+  else { shell.querySelector('[data-pa-next-host="head"]').textContent = ''; recoverStart(); }
   if (ST.renderersRevision !== renderersRevision) {
     // A code upgrade is not a new selection or a SQL request. Rebuild the
     // accepted rows with current renderer hooks; their namespace state keeps

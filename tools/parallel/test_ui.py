@@ -73,11 +73,11 @@ def main():
         page.wait_for_timeout(150)
         assert frame.evaluate('window.__paNext.accepted.cat.generation')=='synthetic-run-A'
         assert 'разным загрузкам' in frame.locator('.pa-next-status').inner_text()
-        assert 'принудительно обнови все чарты' in frame.locator('.pa-next-status').inner_text()
-        assert 'обычная перезагрузка страницы может сохранить кэш' in frame.locator('.pa-next-status').inner_text()
+        # 01.12: вместо просьбы обновить вручную — экран обновления и опрос готовности (test_ui_update.py)
+        assert frame.locator('.pa-next-update').count()==1
         assert frame.locator('[data-pa-next-host="cat"]').get_attribute('aria-busy')=='true'
         assert frame.locator('.prb-overlay').evaluate('(el)=>el.inert && el.getAttribute("aria-hidden")=="true"')
-        print('PASS: cached old HEAD + fresh helper generation is blocked with forced-refresh guidance')
+        print('PASS: cached old HEAD + fresh helper generation is blocked; update screen and readiness probe start')
         helper.evaluate('(payload)=>{data=payload.rows;'+scripts['cat']+'}',{'rows':rows['cat']})
         frame.wait_for_selector('.pa-next-ready')
         # Header period change must emit only from main. Real results arrive later; do not show stale numbers.

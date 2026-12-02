@@ -1,9 +1,10 @@
 // Сохранённая ЦА отчёта (custom CA). Встраивается в рендерер шапки сборкой tools/parallel/ui_report_ca.py.
 // Данные: секция ta SQL шапки (строка на отчёт: k — id, n — версия, parent — JSON условий), логин и владельцы — из
 // модели каталога (window.__paNext.taCat: me, meta), выбор каталога — window.__paNext.intent.cat.
-// Правило (владелец 30.11): ЦА отчёта действует по умолчанию — когда в строке «Целевая аудитория» ничего не выбрано и в
-// каталоге выбран один отчёт с сохранённой ЦА. Свои условия строки её перекрывают; сбросил — снова ЦА отчёта. Условия ЦА
-// отчёта в пилюли строки не подставляются: они уходят в те же фильтры ca_*_f (taEffMask).
+// Правило (владелец 02.12): ЦА отчёта — ОПРЕДЕЛЕНИЕ ЦА, не фильтр. Отчёт открывается со всеми зрителями; у отчёта с
+// сохранённой ЦА «Охват ЦА», колонка «ЦА» каталога, «Кто смотрит» и «Динамика» по ЦА считаются по её составу (SQL:
+// prod_proteus.pa_next_ta_member, report_ta_sql.ta_overlay), у остальных — по правам. В фильтры ca_*_f уходят только свои
+// условия строки; «Показать только ЦА отчёта» во вкладке ставит условия ЦА в строку явно (пилюлями).
 // Настройка и сохранение — вкладка панели «Настрой свою ЦА» (taPanelHtml, над воронкой «Путь ЦА»). Запись — n8n-флоу
 // pa_next_ta_save: POST text/plain (без preflight из песочницы), владельца и версию проверяет флоу.
 var TA_URL = '__TA_URL__';
@@ -83,7 +84,7 @@ function taActive() {
   var c = taCtx();
   return c.one ? taOf(c.one) : null;
 }
-function taEffMask() { var t = taActive(); return maskOf(t ? t.c : state.applied); }
+function taEffMask() { return maskOf(state.applied); }   // ЦА отчёта не фильтрует (02.12)
 function taAt(s) {
   var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s || ''));
   return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : String(s || '');
@@ -99,14 +100,20 @@ function taTip(t) {
 // Для каталога: пометка «ЦА» у отчёта (window.__paNext.taInfo).
 function taInfo(id) {
   var t = taOf(id);
-  return t ? { v: t.v, by: t.by, at: taAt(t.at), comment: t.comment, stale: (t.stale || []).slice(), local: !!t.local } : null;
+  if (!t) return null;
+  var conds = [];
+  CFG.kinds.forEach(function (o) { var pk = picked(t.c, o.k); if (pk.length) conds.push(o.l + ': ' + pk.join(', ')); });
+  return { v: t.v, by: t.by, at: taAt(t.at), comment: t.comment, stale: (t.stale || []).slice(), local: !!t.local, size: t.size, conds: conds.join(' · '),
+    server: !!taServer()[String(id)] };
 }
 // Заголовок строки: действует ЦА отчёта (или свои условия ровно её) — бейдж вместо «по правам доступа».
 function taStatus(pend, a) {
   var c = taCtx(), t = c.one ? taOf(c.one) : null;
   if (pend || !t || (caAttrsOn(a) && !taSame(a, t.c))) return '';
   var st = t.stale && t.stale.length;
-  return '<em class="ta' + (st ? ' warn' : '') + '"' + tip(taTip(t)) + '>ЦА отчёта · v' + t.v + (st ? ' · устарела' : '') + '</em>';
+  var tt = taTip(t);
+  tt.note = (caAttrsOn(a) ? 'Строка сужает зрителей до условий ЦА отчёта. Всех зрителей — «Сбросить».' : 'Отчёт показывает всех зрителей, ЦА отчёта только подсвечена: «Охват ЦА», «Кто смотрит» и «Динамика» по ЦА. Только ЦА — кнопка во вкладке «Настрой свою ЦА».') + (tt.note ? ' ' + tt.note : '');
+  return '<em class="ta' + (st ? ' warn' : '') + '"' + tip(tt) + '>' + (caAttrsOn(a) ? 'только ЦА отчёта' : 'ЦА отчёта · v' + t.v) + (st ? ' · устарела' : '') + '</em>';
 }
 // «сотрудников N» строки без условий: при ЦА отчёта — её размер.
 function taCntHtml() {
@@ -243,8 +250,13 @@ function taPanelHtml() {
   } else now += '<div>Своей ЦА нет — отчёт открывается <b>по правам доступа</b>.</div>';
   // какая ЦА сейчас в цифрах панели
   now += '<div class="pa-next-ta-sub">' + (user
-    ? (t && taSame(a, t.c) ? 'Панель считает по ЦА отчёта.' : 'Панель считает по твоим условиям из строки «Целевая аудитория» — они перекрывают ' + (t ? 'ЦА отчёта. Сбрось их, чтобы смотреть по ЦА отчёта.' : 'права доступа.'))
-    : (t ? 'Панель считает по ЦА отчёта.' : 'Панель считает по правам доступа.')) + '</div></div>';
+    ? (t && taSame(a, t.c) ? 'Сейчас показаны только люди ЦА отчёта (условия в строке «Целевая аудитория»).'
+      : 'Сейчас зрители сужены твоими условиями из строки «Целевая аудитория».')
+    : (t ? 'Отчёт показывает всех зрителей, ЦА отчёта подсвечена: «Охват ЦА», «Кто смотрит» и «Динамика» по ЦА.'
+      : 'Отчёт показывает всех зрителей, ЦА — по правам доступа.')) + '</div>' +
+    (t ? '<div class="pa-next-ta-act">' + (user && taSame(a, t.c)
+      ? '<button type="button" class="pa-next-ta-btn" data-ta-panel="all">Показать всех зрителей</button>'
+      : (user ? '' : '<button type="button" class="pa-next-ta-btn" data-ta-panel="only">Показать только ЦА отчёта</button>')) + '</div>' : '') + '</div>';
   var form = '<div class="pa-next-ta-card"><div class="pa-next-ta-k">Сохраним — условия из строки «Целевая аудитория»</div>';
   var why = '';
   if (!c.owner) why = c.me ? 'Сохранить может только владелец отчёта.' : 'Логин не получен от каталога — обнови отчёт.';
@@ -327,6 +339,14 @@ function taPanelClick(ev) {
   if (!b || b.disabled) return;
   var S = taState(), c = taCtx(), act = b.getAttribute('data-ta-panel'), ui = S.ui[c.one] || {};
   if (act === 'copy' && ui.link) { taCopy(ui.link.url, function (ok) { ui.copied = ok; taRerenderOne(); setTimeout(function () { ui.copied = false; taRerenderOne(); }, 2500); }); return; }
+  if (act === 'only' || act === 'all') {
+    // явный фильтр: условия ЦА отчёта — в строку «Целевая аудитория» пилюлями (или снять их)
+    var api = state.taApi, t = taOf(c.one);
+    if (!api || (act === 'only' && !t)) return;
+    state.draft = act === 'only' ? caCopy(t.c) : caEmpty(); state.applied = caCopy(state.draft);
+    if (state.dd) api.openDd(null); else api.render();
+    api.emit(); return;
+  }
   if (act === 'save') taSubmit('save');
   else if (act === 'over' && ui.over) taSubmit(ui.over.action, ui.over.v);
   else if (act === 'drop') {

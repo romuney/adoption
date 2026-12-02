@@ -13,3 +13,13 @@ SELECT
 FROM prod_proteus.pa_next_ta
 ORDER BY saved_at DESC
 LIMIT 50
+;
+
+-- 2 (02.12). Состав ЦА отчётов: отчёт × логин (нода pa_next_ta раскрывает условия по штату). Нужна ДО замены SQL
+-- каталога (5) и панели (7): они читают её. Ошибка «doesn't exist» — запусти обновлённую ноду 1a и повтори.
+-- В ЦА отчёта должно быть столько людей, сколько показывала строка «Целевая аудитория» при сохранении (ca_size).
+SELECT m.dashboard_id, count() AS people_in_ca, any(t.ca_size) AS ca_size_when_saved
+FROM prod_proteus.pa_next_ta_member m
+LEFT JOIN prod_proteus.pa_next_ta t ON t.dashboard_id = m.dashboard_id
+GROUP BY m.dashboard_id
+ORDER BY m.dashboard_id

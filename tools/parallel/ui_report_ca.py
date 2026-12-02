@@ -14,6 +14,8 @@ CSS = (
     '.pa-next-head .phead-ttl b em.ta{color:#0a6b2f;background:#e3f6e9}'
     '.pa-next-head .phead-ttl b em.ta.warn{color:#8a5a00;background:#fffaf1;box-shadow:inset 0 0 0 1px #f0dcb4}'
     '.pa-next-cat .prb-rflag.ta{background:#e3f6e9;color:#0a6b2f}'
+    '.pa-next-cat td.pa-next-cov-ok{color:#0a6b2f;font-weight:700;white-space:nowrap}.pa-next-cat .pa-next-cov-chk{font-style:normal;font-size:10px;margin-right:3px}'
+    '.pa-next-cat td.pa-next-cov-acc{color:#a0a6b1}'
     '.pa-next-cat .prb-rflag.ta.warn{background:#fffaf1;color:#8a5a00}'
     # вкладка «Настрой свою ЦА»: гаечный ключ и синий цвет — здесь можно что-то сделать
     '.pa-next-one .pone-sub-tab[data-view="view:path"]{display:inline-flex;align-items:center;gap:6px}'
@@ -53,6 +55,23 @@ CSS = (
     '.pa-next-one .pa-next-ta-col>.pone-scopebar{grid-template-columns:minmax(0,1fr)}}'
 )
 
+COV_CELL = r'''function taCustom() {
+  var f = (MODEL.stateJ && MODEL.stateJ.flt) || {};
+  return ['ca_org_f', 'ca_spec_f', 'ca_stream_f', 'ca_hq_f', 'ca_it_f', 'ca_head_f', 'ca_adg_f', 'ca_login_f', 'ca_master_f'].some(function (k) {
+    var v = f[k]; return !!v && (typeof v === 'string' ? v !== '' : v.length > 0);
+  });
+}
+function covCellHtml(x) {
+  if (x.cov == null || x.k.ca_wide) return '<td><span class="mut">—</span></td>';
+  var v = pct(x.cov, x.cov < 10 ? 1 : 0);
+  if (taCustom()) return '<td>' + v + '</td>';
+  var ti = window.__paNext && window.__paNext.taInfo ? window.__paNext.taInfo(x.id) : null;
+  if (ti && ti.server) return '<td class="pa-next-cov-ok"' + tip({ title: 'ЦА подтверждена владельцем · v' + ti.v, text: ti.conds || '', rows: [{ label: 'Охват', value: v }, { label: 'Утвердил', value: ti.by || '—' }],
+    note: 'Процент — от ЦА, которую задал владелец отчёта: на него можно опираться и сравнивать с другими отчётами.' }) + '><i class="pa-next-cov-chk" aria-label="подтверждена владельцем">✓</i>' + v + '</td>';
+  return '<td class="pa-next-cov-acc"' + tip({ title: 'ЦА по правам доступа', text: 'Владелец не подтвердил ЦА отчёта — процент от всех, у кого есть доступ. Для решений ориентируйся на проценты с ✓.' }) + '>' + v + '</td>';
+}
+'''
+
 CAT_FLAG = r'''function taFlag(id) {
   var info = window.__paNext && window.__paNext.taInfo ? window.__paNext.taInfo(id) : null;
   if (!info) return '';
@@ -85,13 +104,41 @@ def augment_report_ca_head(source, module_text):
     return s
 
 
-def augment_report_ca_one(source):
-    """панель: вкладка «Путь ЦА» → «Настрой свою ЦА»: блок настройки (шапка, window.__paNext.taPanelHtml) над воронкой"""
+def augment_report_ca_one(source, module_text=None):
+    """панель: вкладка «Путь ЦА» → «Настрой свою ЦА»: блок настройки (шапка, window.__paNext.taPanelHtml) над воронкой;
+    02.12 — разбивка «Динамики» по новизне / по ЦА, карточка сохранённой ЦА (модуль src/report-ca-panel.js)"""
     assert source.count("'Путь ЦА'") == 3, 'path tab labels changed'
     s = source.replace("'Путь ЦА'", "'Настрой свою ЦА'")
     s = _replace(s, "function pathHtml() {\n  return caCardHtml() + '<div class=\"' + CFG.ns + '-fn-box\">' + funnelHtml() + '</div>';\n}",
                  "function pathHtml() {\n  var ta = window.__paNext && window.__paNext.taPanelHtml ? window.__paNext.taPanelHtml() : '';\n"
                  "  return '<div class=\"pa-next-ta-col\">' + ta + caCardHtml() + '</div><div class=\"' + CFG.ns + '-fn-box\">' + funnelHtml() + '</div>';\n}", 'path body')
+    if module_text is None:
+        return s
+    s = _replace(s, 'function usersChartSvg(ts, grain, zw) {\n  var C = CFG.colors, n = ts.length;',
+                 module_text + '\nfunction usersChartSvg(ts, grain, zw) {\n  if (dynSplit() === \'ca\') ts = taSplitTs(ts);\n  var C = CFG.colors, n = ts.length;', 'users chart')
+    s = _replace(s, 'function stackAct(p) {\n', 'function stackAct(p) {\n  if (p.__ca) return taStack(p);\n', 'stack')
+    s = _replace(s, '    var segs = p.nohist ? ', '    var segs = p.__ca ? taSegs(p, topU, pH) : p.nohist ? ', 'segments')
+    s = _replace(s, 'bk.push({ k: p.k, u: p.users, nu: p.new_u, re: p.react_u, rt: p.ret, v: p.views, nh: p.nohist ? 1 : 0 });',
+                 'bk.push({ k: p.k, u: p.users, nu: p.new_u, re: p.react_u, rt: p.ret, v: p.views, nh: p.nohist ? 1 : 0, ca: p.__ca ? p.ca_u : null, ou: p.__ca ? p.out_u : null });', 'bar data')
+    s = _replace(s, "  var rows = [{ label: 'Всего', value: nf(bk.u) }];\n  if (bk.nh)",
+                 "  if (bk.ca != null) {\n    var oc = state.legendOffCa || {}, rc = [{ label: 'Всего', value: nf(bk.u) }];\n"
+                 "    if (!oc.ca) rc.push({ label: 'Из ЦА', value: nf(bk.ca) + ' · ' + pct(bk.u ? bk.ca / bk.u * 100 : 0, 0), color: TA_COL.ca });\n"
+                 "    if (!oc.out) rc.push({ label: 'Вне ЦА', value: nf(bk.ou), color: TA_COL.out });\n    return tipHtml({ title: bt, rows: rc });\n  }\n"
+                 "  var rows = [{ label: 'Всего', value: nf(bk.u) }];\n  if (bk.nh)", 'bar tip')
+    s = _replace(s, "  var C = CFG.colors, off = state.legendOff;\n  var newLabel = o.newLabel || 'Новые';",
+                 "  var SPL = dynSplit(), TOG = taSplitOk() ? taSplitTog(SPL) : '';\n"
+                 "  if (SPL === 'ca') return '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Из ЦА и вне ЦА\">' + TOG + taLegendCa(taSplitTs(ts)) + '</div>';\n"
+                 "  var C = CFG.colors, off = state.legendOff;\n  var newLabel = o.newLabel || 'Новые';", 'legend split')
+    s = _replace(s, "  var h = '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Ступени стека\">';",
+                 "  var h = '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Ступени стека\">' + TOG;", 'legend toggle')
+    s = _replace(s, "      var legBtn = trigger(e.target, 'data-leg');\n",
+                 "      var dsp = trigger(e.target, 'data-dsplit');\n"
+                 "      if (dsp) { state.dynSplitPick = { key: taArea().key, v: dsp.getAttribute('data-dsplit') }; render(); return; }\n"
+                 "      var lca = trigger(e.target, 'data-legca');\n"
+                 "      if (lca) { var lk2 = lca.getAttribute('data-legca'), oc2 = state.legendOffCa || (state.legendOffCa = {}); if (oc2[lk2] || !oc2[lk2 === 'ca' ? 'out' : 'ca']) oc2[lk2] = !oc2[lk2]; render(); return; }\n"
+                 "      var legBtn = trigger(e.target, 'data-leg');\n", 'split click')
+    s = _replace(s, "function caCardHtml() {\n", "function caCardHtml() {\n  var taC = taCard();\n  if (taC) return taC;\n", 'ca card')
+    s = _replace(s, "note: cond ? 'По условиям' : 'Как роздан доступ' }", "note: cond ? 'По условиям' : (taArea().saved.length ? 'ЦА, подтверждённая владельцем отчёта' : 'Как роздан доступ') }", 'funnel note')
     return s
 
 
@@ -102,6 +149,13 @@ def augment_report_ca_cat(source):
                  "if (window.__paNext) { window.__paNext.taCat = { me: MODEL.me || '', meta: MODEL.meta || {} }; if (window.__paNext.taNotify) setTimeout(window.__paNext.taNotify, 0); }\n",
                  'catalogue model')
     s = _replace(s, 'function ownersHtml(m) {', CAT_FLAG + 'function ownersHtml(m) {', 'flag function')
+    # Колонка «ЦА» (02.12): процент по ЦА, подтверждённой владельцем (выгружена в pa_next_ta), — с галочкой; по правам —
+    # бледнее и с подсказкой. При своих условиях строки процент — по ним, пометки нет.
+    s = _replace(s, "function covCellHtml(x) {\n  if (x.cov == null || x.k.ca_wide) return '<td><span class=\"mut\">—</span></td>';\n  return '<td>' + pct(x.cov, x.cov < 10 ? 1 : 0) + '</td>';\n}",
+                 COV_CELL, 'coverage cell')
+    s = _replace(s, "text: 'Доля целевой аудитории отчёта, открывавшая его за период.', note: '«—» — доступ почти у всей компании или прав нет.' }",
+                 "text: 'Доля целевой аудитории отчёта, открывавшая его за период. ✓ — по ЦА, которую подтвердил владелец отчёта: на эти проценты можно опираться и сравнивать отчёты. Бледные — по правам доступа.', note: '«—» — доступ почти у всей компании или прав нет.' }",
+                 'coverage header')
     # Иконка ссылки у отчёта (02.12): открыть отчёт в новой вкладке через openLink Proteus; Alt+клик или нет openLink —
     # прежнее копирование адреса. Относительный путь Proteus разрешает к своему адресу (разрешённый домен).
     s = _replace(s, "function linkTip(id) { return { text: 'Скопировать ссылку на отчёт', rows: [{ label: 'ID отчёта', value: String(id) }] }; }",

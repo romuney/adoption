@@ -295,7 +295,7 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
     {%- if loginf %} AND e.login IN {{ q(loginf) }}{% endif %}
     {%- if exlf %} AND e.login NOT IN {{ q(exlf) }}{% endif %}
     {%- if custom %} AND lower(toString(e.login)) {% if segv == 'out' %}NOT {% endif %}IN (SELECT arrayJoin((SELECT groupArray(*) FROM ({{ caset() }})))){% endif %}
-    {%- if segv in ['reach', 'out'] and not custom %} AND (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) {% if segv == 'out' %}NOT {% endif %}IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc)))){% endif %}
+    {%- if segv in ['reach', 'out'] and not custom %} AND {% if segv == 'out' %}NOT {% endif %}if(toInt32(ifNull(e.dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))){% endif %}
     {%- if attrson %} AND e.login IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT login AS __x FROM prod_proteus.pa_next_emp_attrs WHERE 1=1{% if lv3 and lv4 %} AND (lvl3_management_unit_nm IN {{ q(lv3) }} OR lvl4_management_unit_nm IN {{ q(lv4) }}){% elif lv3 %} AND lvl3_management_unit_nm IN {{ q(lv3) }}{% elif lv4 %} AND lvl4_management_unit_nm IN {{ q(lv4) }}{% endif %}{% if strm %} AND emp_stream_desc IN {{ q(strm) }}{% endif %}{% if spcf %} AND emp_specialization_desc IN {{ q(spcf) }}{% endif %}{% if adgf %} AND hasAny(ad_groups, {{ qa(adgf) }}){% endif %}{% if headsv == '1' %} AND management_head_flg = 1{% elif headsv == 'n' %} AND management_head_flg = 0{% endif %}{% if OC %} AND ({{ OC|join(' OR ') }}){% endif %})))){% endif %}
   ),
   kx AS (
@@ -317,7 +317,7 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
         )){% endcall %} AS kk, kk.1 AS kd, kk.2 AS k0,
         if(kk.1 = 9, lower(p.login), p.login) AS login, p.msk AS m0, p.v_cur AS v_cur, p.dmax AS dmax, p.pd AS pd0, p.pw AS pw0, p.pm AS pm0
         {%- if WITH_CA %},
-        {% if custom %}toUInt8(1){% else %}toUInt8((p.did, lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))){% endif %} AS acc0
+        {% if custom %}toUInt8(1){% else %}toUInt8(if(toInt32(p.did) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(p.did), lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member)))), (p.did, lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc)))))){% endif %} AS acc0
         {%- endif %}
       FROM evd p
       INNER JOIN prod_proteus.pa_next_dash_meta mm ON mm.dashboard_id = p.did
@@ -340,8 +340,14 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
       {% call H() %}toInt64(ifNull(v_{{ grain }}, 0)){% endcall %} AS views, {% call H() %}toUInt64(ifNull(r_{{ grain }}, 0)){% endcall %} AS regular_users,
       toInt64(ifNull(l, 0)) AS last_view_days,
       {% call H() %}arrayStringConcat(array(toString(ifNull(h4, 0)), toString(ifNull(h3, 0)), toString(ifNull(h2, 0)), toString(ifNull(h1, 0))), ','){% endcall %} AS rhythm
-      {%- if WITH_CA %}, {% call H() %}toUInt64(ifNull(a_{{ grain }}, 0)){% endcall %} AS ca_u{% endif %}
+      {%- if WITH_CA %}, if(toInt32(ifNull(dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), ifNull(tu.u, 0), {% call H() %}toUInt64(ifNull(a_{{ grain }}, 0)){% endcall %}) AS ca_u{% endif %}
     FROM prod_proteus.pa_next_cat_rep
+    {%- if WITH_CA %}
+    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS u FROM prod_proteus.pa_next_pair
+      WHERE toInt32(ifNull(dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))) AND isNotNull(login){% if excv == '1' %} AND ifNull(own_flg, 0) = 0{% endif %}
+        AND bitAnd(toUInt64(ifNull(msk_{{ GK }}, 0)), {{ CUR }}) != 0 AND (toInt32(ifNull(dashboard_id, 0)), lower(toString(login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member))))
+      GROUP BY tdid) tu ON tu.tdid = toInt32(ifNull(dashboard_id, 0))
+    {%- endif %}
     WHERE ifNull(exc, -1) = {{ excv }} AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))
     {%- else %}
     {#- Один проход (catalog_pass.py): строки ИТОГО / владельцев / коллекций и строки отчётов (kd = 1) — группы kx.
@@ -526,8 +532,8 @@ FROM (
       {% call H() %}if(kd = 9, toInt64(users), toInt64(1)){% endcall %} AS s_n,
       {% call H() %}multiIf(
         kd = 1, concat(k0, '|', toString(users), '|', toString(views), '|', toString(regular_users), '|', toString(last_view_days), '|', rhythm, '|',
-          {% if WITH_CA %}toString({% if custom %}(SELECT count() FROM ({{ caset() }})){% if excv == '1' %} - ifNull(oc.n_own, 0){% endif %}{% else %}ifNull(c.ca_n, 0){% endif %}), '|',
-          toString({% if custom %}toUInt8(0){% else %}ifNull(c.ca_wide, 0){% endif %}), '|', toString(ca_u){% else %}'||'{% endif %}, '|',
+          {% if WITH_CA %}toString({% if custom %}(SELECT count() FROM ({{ caset() }})){% if excv == '1' %} - ifNull(oc.n_own, 0){% endif %}{% else %}if(kd = 1 AND toInt32(ifNull(toInt32OrNull(k0), toInt32(0))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), toInt64(ifNull(tn.n, 0)), toInt64(ifNull(c.ca_n, 0))){% endif %}), '|',
+          toString({% if custom %}toUInt8(0){% else %}if(kd = 1 AND toInt32(ifNull(toInt32OrNull(k0), toInt32(0))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), toInt64(0), toInt64(ifNull(c.ca_wide, 0))){% endif %}), '|', toString(ca_u){% else %}'||'{% endif %}, '|',
           {{ cz("toString(ifNull(m.dashboard_nm, ''))") }}, '|', arrayStringConcat(arrayMap(o -> {{ fx('o') }}, {{ owns('m.') }}), '^'), '|',
           arrayStringConcat(arrayMap(cc -> {{ cz('cc') }}, arrayFilter(cc -> cc != '', arrayMap(cc -> toString(ifNull(cc, '')), m.collection_names))), '^'), '|',
           toString(ifNull(m.published, 0)), '|', {{ cz("toString(ifNull(m.certified_by, ''))") }}, '|', if(isNull(m.created_dt), '', toString(toDate(m.created_dt))), '|',
@@ -540,6 +546,7 @@ FROM (
     LEFT JOIN prod_proteus.pa_next_dash_meta m ON m.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
     {%- if WITH_CA %}
     LEFT JOIN prod_proteus.pa_next_dash_ca c ON c.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
+    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS n FROM prod_proteus.pa_next_ta_member GROUP BY tdid) tn ON tn.tdid = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
     {%- if custom and excv == '1' %}
     {#- ЦА по условиям без владельцев отчёта (как панель при «Без владельцев»): их визиты — свои. #}
     LEFT JOIN (SELECT dashboard_id, toInt64(count()) AS n_own FROM (SELECT dashboard_id, {% call H() %}lower(toString(arrayJoin(owners_string))){% endcall %} AS ow FROM prod_proteus.pa_next_dash_meta)

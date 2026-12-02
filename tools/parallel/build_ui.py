@@ -132,7 +132,7 @@ def renderer(part, name):
         s=augment_report_header(s)
         s=augment_custom_dates(s)
     if part == 'one':
-        s=augment_report_ca_one(s)
+        s=augment_report_ca_one(s, (OUT/'src/report-ca-panel.js').read_text())
         s=apply_motion(augment_observations(s))
         hook="'ca_it_f', 'ca_head_f', 'ca_adg_f'];"
         assert s.count(hook)==1, 'person CA preview columns hook changed'

@@ -34,7 +34,7 @@ def cat_rows(me):
     return rows
 
 
-def run(browser, me, scale=1, head_mut=None, wait=True):
+def run(browser, me, scale=1, head_mut=None, wait=True, one_mut=None):
     page = browser.new_page(viewport={'width': 1500, 'height': 1000}, reduced_motion='reduce', device_scale_factor=scale)
     errors, calls, plan = [], [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -78,6 +78,8 @@ def run(browser, me, scale=1, head_mut=None, wait=True):
                 if part == 'cat':
                     for r in rows:
                         if r['section'] == 'me': r['k'] = me
+                if part == 'one' and one_mut:
+                    rows = one_mut(rows)
                 page.frame(name=part).evaluate('(payload)=>{data=payload;' + transport_scripts[part] + '}', rows)
         raise AssertionError('запросы не завершились')
 
@@ -91,9 +93,13 @@ def run(browser, me, scale=1, head_mut=None, wait=True):
     def bar():
         return fr.locator('.phead-bar').inner_text()
 
-    def click_rep(rid, shift=False):
+    def click_rep(rid, shift=False, settle=False):
         fr.locator('.prb-urow[data-rep="' + rid + '"]').first.click(modifiers=['Shift'] if shift else [])
         page.wait_for_timeout(80); pump(); page.wait_for_timeout(80)
+        if settle:
+            # выбор каталога уходит панели с задержкой (debounce): дождаться запроса, ответить, дождаться готовности панели
+            fr.wait_for_function("window.__paNext.masks.cat && window.__paNext.masks.cat.length > 0", timeout=5000); pump()
+            fr.wait_for_function("document.querySelector('[data-pa-next-host=one]').getAttribute('data-pa-next-state') === 'ready'", timeout=5000)
     return page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep
 
 
@@ -103,7 +109,13 @@ def main():
     with sync_playwright() as p:
         exe = next((x for x in ['/usr/bin/chromium', '/opt/pw-browsers/chromium'] if Path(x).exists()), None)   # как остальные test_ui_*; облако — /opt/pw-browsers
         browser = p.chromium.launch(executable_path=exe, headless=True)
-        page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep = run(browser, OWNER)
+        def narrow(rows):
+            # ЦА мока «почти вся компания» — для разбивки по ЦА порог широкой ЦА выше 100 %
+            for r in rows:
+                if r['section'] == 'sj':
+                    j = json.loads(r['k']); j['wide'] = 1.01; r['k'] = json.dumps(j, ensure_ascii=False)
+            return rows
+        page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep = run(browser, OWNER, one_mut=narrow)
 
         def own(spec, org=('Блок 4',), heads='n'):
             # свои условия строки «Целевая аудитория» → «Применить»
@@ -123,36 +135,61 @@ def main():
         assert fr.locator('.prb-urow[data-rep="' + STALE_REP + '"] .prb-rflag.ta.warn').count() == 1
         assert fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] .prb-rflag.ta').count() == 0
         out.append('каталог: пометка «ЦА» у отчётов с ЦА, у устаревшей — предупреждение; без выбора ЦА отчёта не действует')
-        # 2. Один отчёт, строка пуста → фильтры = ЦА отчёта, пилюли пустые, бейдж; кнопок ЦА в строке нет.
+        # 2. Один отчёт с ЦА (02.12): фильтры НЕ меняются (все зрители), ЦА только подсвечена; бейдж; кнопок в строке нет.
         click_rep(REP)
-        assert ca_mask() == TA_MASK, ca_mask()
+        assert ca_mask() == {}, ca_mask()
         assert applied() == dict(org=[], spec=[], stream=[], hq=[], it=[], heads='', adg=[]), applied()
         assert 'ЦА отчёта · v2' in fr.locator('.phead-ttl em.ta').inner_text() and 'в ЦА отчёта' in bar()
+        assert 'всех зрителей' in (fr.locator('.phead-ttl em.ta').get_attribute('data-tip') or '')
         assert fr.locator('.pa-next-head [data-ta-panel],.pa-next-head [data-ta-save]').count() == 0
-        out.append('один отчёт с ЦА, строка пуста: в фильтры ушла ЦА отчёта, пилюли строки пустые, бейдж «ЦА отчёта · v2»; кнопок в строке нет')
-        # 3. Вкладка «Настрой свою ЦА»: ключ, текущая ЦА, что считает панель, сохранять нечего.
+        out.append('один отчёт с ЦА: фильтры не меняются — видны все зрители, ЦА отчёта подсвечена (бейдж «ЦА отчёта · v2»); кнопок в строке нет')
+        # 2б. Колонка «ЦА» каталога: у подтверждённой ЦА — ✓, у остальных — бледно, «по правам».
+        assert fr.locator('.prb-urow[data-rep="' + REP + '"] td.pa-next-cov-ok .pa-next-cov-chk').count() == 1
+        assert fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] td.pa-next-cov-ok').count() == 0
+        assert 'по правам' in (fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] td.pa-next-cov-acc').first.get_attribute('data-tip') or '')
+        out.append('колонка «ЦА» каталога: ✓ у процента по ЦА владельца, бледный «по правам» у остальных')
+        # 2в. Динамика: у отчёта с ЦА по умолчанию «По ЦА» (из ЦА / вне ЦА), переключатель «По новизне».
+        # выбор каталога уходит панели с задержкой (debounce): дождаться запроса и ответить
+        fr.wait_for_function("window.__paNext.masks.cat && window.__paNext.masks.cat.length > 0", timeout=5000); pump()
+        fr.wait_for_function("document.querySelector('[data-pa-next-host=one]').getAttribute('data-pa-next-state') === 'ready'", timeout=5000)
+        fr.locator('.pone-sub-tab[data-view="view:dyn"]').click(); page.wait_for_timeout(150)
+        dsp = fr.locator('.pa-next-dsplit')
+        assert dsp.count() == 1 and 'active' in (fr.locator('[data-dsplit=ca]').get_attribute('class') or ''), 'разбивка по ЦА по умолчанию'
+        assert fr.locator('[data-legca=ca]').count() == 1 and 'ЦА —' in fr.locator('.pone-legend').inner_text()
+        bk = json.loads(fr.locator('rect[data-dyn=users]').get_attribute('data-bk'))
+        assert all(b['ca'] is not None and b['ca'] + b['ou'] == b['u'] for b in bk), bk[:3]
+        fr.locator('[data-dsplit=nov]').click(); page.wait_for_timeout(100)
+        assert fr.locator('[data-leg=new]').count() == 1 and fr.locator('[data-legca]').count() == 0
+        page.screenshot(path='/tmp/pa-next-report-ca-dyn.png')
+        out.append('«Динамика»: у отчёта с ЦА по умолчанию «По ЦА» (из ЦА + вне ЦА = все пользователи шага), переключение «По новизне»')
+        # 3. Вкладка «Настрой свою ЦА»: всех зрителей, ЦА подсвечена; «Показать только ЦА отчёта» — явный фильтр пилюлями.
         t = tab()
         tb = fr.locator('.pone-sub-tab[data-view="view:path"]').inner_text()
         assert 'Настрой свою ЦА' in tb and fr.locator('svg[data-fn]').count() == 1, tb
-        assert 'Панель считает по ЦА отчёта' in t.inner_text() and 'Ты владелец' in t.inner_text()
+        assert 'показывает всех зрителей' in t.inner_text() and 'Ты владелец' in t.inner_text()
         assert fr.locator('[data-ta-panel=save]').is_disabled()
-        out.append('вкладка «Настрой свою ЦА» (вместо «Путь ЦА»): блок настройки над воронкой; без своих условий сохранять нечего')
         page.screenshot(path='/tmp/pa-next-report-ca-tab.png')
-        # 4. Свои условия перекрывают ЦА отчёта; «Сбросить» — снова она.
+        fr.locator('[data-ta-panel=only]').click(); pump()
+        assert ca_mask() == TA_MASK and applied()['spec'] == ['Спец 1'], ca_mask()
+        assert 'только ЦА отчёта' in fr.locator('.phead-ttl em.ta').inner_text()
+        fr.locator('[data-ta-panel=all]').click(); pump()
+        assert ca_mask() == {} and applied()['spec'] == []
+        out.append('вкладка «Настрой свою ЦА»: «Показать только ЦА отчёта» ставит её условия в строку пилюлями (явный фильтр), «Показать всех зрителей» снимает')
+        # 4. Свои условия сужают зрителей; разница с ЦА отчёта видна; «Сбросить» — снова все.
         own([])
         assert ca_mask() == {'ca_org_f': ['Блок 4'], 'ca_head_f': ['n']} and fr.locator('.phead-ttl em.ta').count() == 0, ca_mask()
-        assert 'перекрывают ЦА отчёта' in t.inner_text() and fr.locator('.pa-next-ta-chip.del').count() == 1
+        assert 'сужены твоими условиями' in t.inner_text() and fr.locator('.pa-next-ta-chip.del').count() == 1
         fr.locator('[data-careset]').click(); pump()
-        assert ca_mask() == TA_MASK
-        out.append('свои условия строки перекрывают ЦА отчёта (вкладка это пишет, показывает разницу); «Сбросить» — снова ЦА отчёта')
-        # 5. Устаревшая, отчёт без ЦА, несколько отчётов.
+        assert ca_mask() == {}
+        out.append('свои условия строки сужают зрителей (вкладка показывает разницу с ЦА отчёта); «Сбросить» — снова все зрители')
+        # 5. Устаревшая, отчёт без ЦА, несколько отчётов — фильтры не трогаются.
         click_rep(STALE_REP)
-        assert 'устарела' in fr.locator('.phead-ttl em.ta').inner_text()
+        assert 'устарела' in fr.locator('.phead-ttl em.ta').inner_text() and ca_mask() == {}
         click_rep(PLAIN_REP)
         assert ca_mask() == {} and fr.locator('.phead-ttl em.ta').count() == 0
         click_rep(REP); click_rep(STALE_REP, shift=True)
         assert ca_mask() == {} and 'Выбери в каталоге один отчёт' in tab().inner_text()
-        out.append('устаревшая ЦА — «устарела»; отчёт без ЦА — по правам; несколько отчётов — ЦА отчёта не действует, вкладка просит выбрать один')
+        out.append('устаревшая ЦА — «устарела»; отчёт без ЦА — по правам; несколько отчётов — вкладка просит выбрать один; фильтры не трогаются')
         # 6. Сохранение из вкладки: вид запроса, 200 → v3 везде.
         click_rep(REP); own(['Спец 0']); t = tab()
         assert not fr.locator('[data-ta-panel=save]').is_disabled()
@@ -167,7 +204,7 @@ def main():
         assert re.fullmatch(r'[0-9a-f-]{36}', b['request_id']) and b['comment'] == 'Для аналитиков блока 4', b
         assert b['filters'] == {'org': ['Блок 4'], 'spec': ['Спец 0'], 'stream': [], 'hq': [], 'it': [], 'head': ['n'], 'adg': []}, b['filters']
         assert isinstance(b['ca_size'], int)
-        assert 'ЦА отчёта · v3' in fr.locator('.phead-ttl em.ta').inner_text()
+        assert 'v3' in (fr.locator('.phead-ttl em.ta').get_attribute('data-tip') or '')
         assert 'v3' in fr.locator('.prb-urow[data-rep="' + REP + '"] .prb-rflag.ta').get_attribute('data-tip')
         out.append('сохранение из вкладки: POST text/plain без своих заголовков, тело по контракту (head, по алфавиту, expected_version 2, uuid, комментарий, ca_size); 200 → «Сохранено как v3», бейдж и пометка v3')
         # 7. Ошибки: сеть, 403, 409 → «Сохранить поверх v5» (тот же request_id) → replay v6.
@@ -192,7 +229,7 @@ def main():
         assert fr.locator('[data-ta-panel=over]').inner_text() == 'Сохранить поверх v5'
         assert applied()['org'] == ['Блок 4'], 'условия не пропали'
         fr.locator('[data-ta-panel=over]').click()
-        fr.wait_for_function("document.querySelector('.phead-ttl em.ta')&&document.querySelector('.phead-ttl em.ta').textContent.indexOf('v6')>=0")
+        fr.wait_for_function("document.querySelector('.phead-ttl em.ta')&&(document.querySelector('.phead-ttl em.ta').getAttribute('data-tip')||'').indexOf('v6')>=0")
         ids = {x['body']['request_id'] for x in calls[-4:]}
         assert len(ids) == 1 and calls[-1]['body']['expected_version'] == 5 and calls[-2]['body']['expected_version'] == 3, [x['body']['expected_version'] for x in calls[-4:]]
         out.append('сеть закрыта → тот же запрос ссылкой через openLink (тело в ?p= совпадает), ссылка во вкладке и «Скопировать ссылку»; 403 → владельцы, 409 → «d.sokolov сохранил v5» и «Сохранить поверх v5»; все попытки одного содержимого — один request_id; replay → v6')
@@ -230,13 +267,13 @@ def main():
         page.close()
         # 10. Не владелец: ЦА отчёта действует, во вкладке — кто владельцы, кнопка выключена, запросов нет.
         page, fr, errors, calls, plan, pump, applied, ca_mask, bar, click_rep = run(browser, 'own99')
-        click_rep(REP)
-        assert ca_mask() == TA_MASK
+        click_rep(REP, settle=True)
+        assert ca_mask() == {}
         t = tab()
-        assert 'Ты не владелец' in t.inner_text() and 'own3, own21, u393' in t.inner_text() and fr.locator('[data-ta-panel=save]').is_disabled()
+        assert 'Ты не владелец' in t.inner_text() and 'own3, own21, u393' in t.inner_text() and fr.locator('[data-ta-panel=save]').is_disabled(), t.inner_text()[:600]
         assert fr.locator('[data-ta-panel=drop]').count() == 0
         assert not errors and not calls, (errors, calls)
-        out.append('не владелец: ЦА отчёта действует; во вкладке — «Ты не владелец» и список владельцев, кнопка выключена, запросов во флоу нет')
+        out.append('не владелец: видит всех зрителей с подсвеченной ЦА; во вкладке — «Ты не владелец» и список владельцев, кнопка выключена, запросов во флоу нет')
         browser.close()
     for line in out:
         print('PASS:', line)

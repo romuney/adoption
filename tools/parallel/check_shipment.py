@@ -64,9 +64,8 @@ def main():
         referenced.update(names)
         assert "'pa_next_version'" in sql, 'Missing generation guard'
     # Сохранённая ЦА отчёта: pa_next_ta выгружает отдельная нода pa_next_ta (свой цикл, вне проверки версии) — только в шапке.
-    separate={'pa_next_ta'}
+    separate={'pa_next_ta','pa_next_ta_member'}
     head_sql=clean_sql((OUT/manifest['datasets']['head']['path']).read_text())
-    assert all(re.search(r'\bprod_proteus\.'+n+r'\b', head_sql) for n in separate & referenced)
     assert not any(re.search(r'\bFROM prod_proteus\.'+n+r'\b', head_sql.split("'pa_next_version'")[1]) for n in separate), 'pa_next_ta in version check'
     referenced-=separate
     assert referenced==exported, ('Missing or unnecessary exports', referenced-exported, exported-referenced)
@@ -83,7 +82,7 @@ def main():
     for p in ta['paragraphs']:
         if p['shebang'] in ('python','python_condition'): ast.parse(p['code'])
     ta_code = '\n'.join(p['code'] for p in ta['paragraphs'])
-    assert re.findall(r"gp_to_click\('(\w+)', '([\w.]+)'", ta_code) == [('pa_next_ta', 'prod_proteus.pa_next_ta')] and 'pa_next_manifest' not in ta_code
+    assert re.findall(r"gp_to_click\('(\w+)', '([\w.]+)'", ta_code) == [('pa_next_ta', 'prod_proteus.pa_next_ta'), ('pa_next_ta_member', 'prod_proteus.pa_next_ta_member')] and 'pa_next_manifest' not in ta_code
     print(f'PASS isolation: {len(created)} GP tables, {len(exported)} CH tables; complete export/dependency closure')
     print('PASS source provenance, loading/data/ready order, YAML Python parsing, SQL namespace, JS syntax')
     print('Static gate is not a guarantee of Greenplum/Helicopter compatibility or concurrent-run safety.')

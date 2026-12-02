@@ -45,7 +45,7 @@ paragraphs:
     where = dal.get_df(datasource='gp', query="SELECT table_schema FROM information_schema.tables WHERE table_name = 'pa_next_ta_raw'")
     print('PA NEXT TA: pa_next_ta_raw записана в схему', ', '.join(where['table_schema'].astype(str)))
   isEnabled: true
-- title: Собрать действующие ЦА → pa_next_ta
+- title: Собрать действующие ЦА → pa_next_ta и их состав → pa_next_ta_member
   shebang: gp
   code: |
     SELECT set_config('search_path', CASE
@@ -84,8 +84,42 @@ paragraphs:
         RAISE EXCEPTION 'pa_next_ta: больше одной строки на отчёт';
       END IF;
     END $$;
+
+    -- Состав ЦА отчётов (02.12): условия × штат pa_next_staffx ежедневной ноды pa_next — по тем же правилам, что строка
+    -- «Целевая аудитория» отчёта: подразделение берёт и всех ниже, внутри условия — «или», между условиями — «и»,
+    -- AD-группа — через pa_next_adg_member. Отчёт открывается со ВСЕМИ зрителями, а эти люди — его ЦА (подсветка, «Охват ЦА»,
+    -- колонка «ЦА» каталога). Штат и группы — из ежедневной ноды (обновляются раз в день), состав — каждые 30 минут.
+    -- Ошибка «relation pa_next_staffx does not exist» — ежедневная нода в другой схеме: допиши её схему к pa_next_staffx
+    -- и pa_next_adg_member ниже.
+    DROP TABLE IF EXISTS pa_next_ta_member;
+    CREATE TABLE pa_next_ta_member AS
+    WITH anc AS (       -- путь сотрудника и все его предки: «Блок», «Блок › Деп», …
+        SELECT s.login::text AS login, array_agg(array_to_string(s.slv[1:i], ' › ')) AS anc
+        FROM pa_next_staffx s
+        JOIN generate_series(1, 5) i ON i <= coalesce(s.sol, 0)
+        GROUP BY 1
+    ),
+    grp AS (
+        SELECT login::text AS login, array_agg(DISTINCT ad_group::text) AS g FROM pa_next_adg_member GROUP BY 1
+    )
+    SELECT DISTINCT t.dashboard_id, s.login::text AS login
+    FROM pa_next_ta t
+    CROSS JOIN pa_next_staffx s
+    LEFT JOIN anc a ON a.login = s.login::text
+    LEFT JOIN grp m ON m.login = s.login::text
+    WHERE (coalesce(cardinality(t.f_org), 0) = 0 OR t.f_org && coalesce(a.anc, '{}'::text[]))
+      AND (coalesce(cardinality(t.f_spec), 0) = 0 OR s.sp::text = ANY(t.f_spec))
+      AND (coalesce(cardinality(t.f_stream), 0) = 0 OR s.st::text = ANY(t.f_stream))
+      AND (coalesce(cardinality(t.f_hq), 0) = 0 OR s.hqc::text = ANY(t.f_hq))
+      AND (coalesce(cardinality(t.f_it), 0) = 0 OR s.itc::text = ANY(t.f_it))
+      AND (coalesce(cardinality(t.f_head), 0) = 0
+           OR (t.f_head[1] = '1' AND coalesce(s.hdf::int, 0) = 1) OR (t.f_head[1] = 'n' AND coalesce(s.hdf::int, 0) = 0))
+      AND (coalesce(cardinality(t.f_adg), 0) = 0 OR t.f_adg && coalesce(m.g, '{}'::text[]))
+      AND nullif(s.login::text, '') IS NOT NULL
+    DISTRIBUTED BY (dashboard_id);
+    ANALYZE pa_next_ta_member;
   isEnabled: true
-- title: Выгрузить pa_next_ta в ClickHouse
+- title: Выгрузить pa_next_ta и pa_next_ta_member в ClickHouse
   shebang: python_condition
   code: |
     # Тот же поддерживаемый gp_to_click, что в ежедневной ноде pa_next. Ошибка не перехватывается.
@@ -93,5 +127,7 @@ paragraphs:
     import proteus_py.database.clickhouse as ppy
     ppy.gp_to_click('pa_next_ta', 'prod_proteus.pa_next_ta',
                     order_by_columns='(dashboard_id)', array_type_cast=True)
-    print('PA NEXT TA: prod_proteus.pa_next_ta выгружена')
+    ppy.gp_to_click('pa_next_ta_member', 'prod_proteus.pa_next_ta_member',
+                    order_by_columns='(dashboard_id, login)')
+    print('PA NEXT TA: prod_proteus.pa_next_ta и pa_next_ta_member выгружены')
   isEnabled: true

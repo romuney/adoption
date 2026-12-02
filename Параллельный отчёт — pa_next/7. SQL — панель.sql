@@ -272,10 +272,12 @@ arrayDistinct(arrayFilter(o -> o != '', if(notEmpty(arrayFilter(x -> ifNull(x, '
 {% set CSET = 'SELECT lg FROM cset' %}
 {#- Логины с правом хотя бы на один отчёт области: поимённо или через AD-группу. -#}
 {% macro accset() -%}
-SELECT principal FROM prod_proteus.pa_next_dash_acl WHERE kind = 'user' AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))
+SELECT principal FROM prod_proteus.pa_next_dash_acl WHERE kind = 'user' AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok)))) AND toInt32(dashboard_id) NOT IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta))))
         UNION ALL
         SELECT m.login FROM prod_proteus.pa_next_adg_member m
-        WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))))))
+        WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok)))) AND toInt32(dashboard_id) NOT IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta))))))))
+        UNION ALL
+        SELECT toString(ifNull(login, '')) FROM prod_proteus.pa_next_ta_member WHERE dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))
 {%- endmacro %}
 {#- Доступ сотрудника штата (pa_staffx, алиас s) к области: у выбранной — права её отчётов, у «всего Proteus» — флаг a4. -#}
 {% macro sacc() -%}{% if have %}toUInt8(lg IN (SELECT arrayJoin((SELECT groupArray(*) FROM ({{ accset() }}))))){% else %}toUInt8(bitTest(ifNull(s.a4, 0), {{ AB }})){% endif %}{%- endmacro %}

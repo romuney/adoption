@@ -45,3 +45,68 @@ def add_ta(text, part):
     if TA_TABLE in text:
         raise ValueError('report_ta_sql: секция ta уже есть в исходнике шапки')
     return text.rstrip().rstrip(';') + TA_BRANCH
+
+
+# ---------- ЦА отчёта как определение ЦА, не фильтр (02.12) ----------
+# У отчёта с сохранённой ЦА его ЦА — её состав (prod_proteus.pa_next_ta_member: отчёт × логин, нода pa_next_ta раскрывает
+# условия по штату раз в 30 минут); у остальных — права, как было (pa_next_pair_acc / pa_next_dash_ca / pa_next_dash_acl).
+# Подмена — везде, где отчёт уже считает «из ЦА / вне ЦА» без сужения зрителей: «Охват ЦА» и колонка «ЦА» каталога,
+# сегменты «Кто смотрит», KPI, воронка и ряд охвата панели. ЦА по условиям строки (custom) не меняется.
+# Пустые pa_next_ta / pa_next_ta_member → ответ прежний (регресс verify_cluster.py).
+TA_MEMBER = 'prod_proteus.pa_next_ta_member'
+TAIDS = "(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM " + TA_TABLE + "))))"
+TAMEM = ("(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM "
+         + TA_MEMBER + "))))")
+PAIRACC = ("(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, "
+           "{% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))")
+
+
+def _swap(text, old, new, what):
+    if text.count(old) != 1:
+        raise ValueError('report_ta_sql: фрагмент «' + what + '» не найден ровно один раз — пересмотреть')
+    return text.replace(old, new)
+
+
+def ta_overlay(text, part):
+    """каталог и панель: ЦА отчёта с сохранённой ЦА = её состав (вызывать после сбора таблиц проверки версии)"""
+    if part == 'cat':
+        # пара «отчёт × логин» из ЦА отчёта: сохранённая ЦА — её состав, иначе права
+        acc = "toUInt8((p.did, lower(p.login)) IN " + PAIRACC + ")"
+        text = _swap(text, acc, "toUInt8(if(toInt32(p.did) IN " + TAIDS + ", (toInt32(p.did), lower(p.login)) IN " + TAMEM + ", (p.did, lower(p.login)) IN " + PAIRACC + "))", 'acc0')
+        pair = "(toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login)))"
+        seg = pair + " {% if segv == 'out' %}NOT {% endif %}IN " + PAIRACC
+        text = _swap(text, seg, "{% if segv == 'out' %}NOT {% endif %}if(toInt32(ifNull(e.dashboard_id, 0)) IN " + TAIDS + ", " + pair + " IN " + TAMEM + ", " + pair + " IN " + PAIRACC + ")", 'segv')
+        # размер ЦА строки отчёта: сохранённая — состав (и не «почти вся компания»), иначе pa_dash_ca
+        isrep = "kd = 1 AND toInt32(ifNull(toInt32OrNull(k0), toInt32(0))) IN " + TAIDS
+        text = _swap(text, "{% else %}ifNull(c.ca_n, 0){% endif %}", "{% else %}if(" + isrep + ", toInt64(ifNull(tn.n, 0)), toInt64(ifNull(c.ca_n, 0))){% endif %}", 'ca_n')
+        text = _swap(text, "{% else %}ifNull(c.ca_wide, 0){% endif %}", "{% else %}if(" + isrep + ", toInt64(0), toInt64(ifNull(c.ca_wide, 0))){% endif %}", 'ca_wide')
+        cj = "    LEFT JOIN prod_proteus.pa_next_dash_ca c ON c.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))\n"
+        text = _swap(text, cj, cj + "    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS n FROM " + TA_MEMBER +
+                     " GROUP BY tdid) tn ON tn.tdid = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))\n", 'ca join')
+        # готовые строки отчётов (без людских условий): «из ЦА заходили» у отчётов с сохранённой ЦА — по её составу.
+        # Условия — в WHERE, в агрегате только count(): countIf(… IN …) в подзапросе LEFT JOIN к распределённой таблице на
+        # кластере 25.8 падает («Cannot find column», модель 6 шардов); маска — напрямую (длинного периода здесь нет).
+        old = "      {%- if WITH_CA %}, {% call H() %}toUInt64(ifNull(a_{{ grain }}, 0)){% endcall %} AS ca_u{% endif %}\n    FROM prod_proteus.pa_next_cat_rep\n"
+        new = ("      {%- if WITH_CA %}, if(toInt32(ifNull(dashboard_id, 0)) IN " + TAIDS + ", ifNull(tu.u, 0), {% call H() %}toUInt64(ifNull(a_{{ grain }}, 0)){% endcall %}) AS ca_u{% endif %}\n"
+               "    FROM prod_proteus.pa_next_cat_rep\n"
+               "    {%- if WITH_CA %}\n"
+               "    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS u FROM prod_proteus.pa_next_pair\n"
+               "      WHERE toInt32(ifNull(dashboard_id, 0)) IN " + TAIDS + " AND isNotNull(login){% if excv == '1' %} AND ifNull(own_flg, 0) = 0{% endif %}\n"
+               "        AND bitAnd(toUInt64(ifNull(msk_{{ GK }}, 0)), {{ CUR }}) != 0 AND (toInt32(ifNull(dashboard_id, 0)), lower(toString(login))) IN " + TAMEM + "\n"
+               "      GROUP BY tdid) tu ON tu.tdid = toInt32(ifNull(dashboard_id, 0))\n"
+               "    {%- endif %}\n")
+        text = _swap(text, old, new, 'DEF ca_u')
+    if part == 'one':
+        # логины ЦА области «по правам»: у отчётов с сохранённой ЦА права заменяет её состав
+        ok = "dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))"
+        old = ("SELECT principal FROM prod_proteus.pa_next_dash_acl WHERE kind = 'user' AND " + ok + "\n        UNION ALL\n"
+               "        SELECT m.login FROM prod_proteus.pa_next_adg_member m\n"
+               "        WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND " + ok + "))))\n{%- endmacro %}")
+        nota = " AND toInt32(dashboard_id) NOT IN " + TAIDS
+        new = ("SELECT principal FROM prod_proteus.pa_next_dash_acl WHERE kind = 'user' AND " + ok + nota + "\n        UNION ALL\n"
+               "        SELECT m.login FROM prod_proteus.pa_next_adg_member m\n"
+               "        WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND " + ok + nota + "))))\n"
+               "        UNION ALL\n"
+               "        SELECT toString(ifNull(login, '')) FROM " + TA_MEMBER + " WHERE " + ok + "\n{%- endmacro %}")
+        text = _swap(text, old, new, 'accset')
+    return text

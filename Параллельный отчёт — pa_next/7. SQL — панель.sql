@@ -277,7 +277,7 @@ SELECT principal FROM prod_proteus.pa_next_dash_acl WHERE kind = 'user' AND dash
         SELECT m.login FROM prod_proteus.pa_next_adg_member m
         WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok)))) AND toInt32(dashboard_id) NOT IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta))))))))
         UNION ALL
-        SELECT toString(ifNull(login, '')) FROM prod_proteus.pa_next_ta_member WHERE dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))
+        SELECT lg FROM tam WHERE did IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(dashboard_id) AS __x FROM dash_ok))))
 {%- endmacro %}
 {#- Доступ сотрудника штата (pa_staffx, алиас s) к области: у выбранной — права её отчётов, у «всего Proteus» — флаг a4. -#}
 {% macro sacc() -%}{% if have %}toUInt8(lg IN (SELECT arrayJoin((SELECT groupArray(*) FROM ({{ accset() }}))))){% else %}toUInt8(bitTest(ifNull(s.a4, 0), {{ AB }})){% endif %}{%- endmacro %}
@@ -313,6 +313,8 @@ SELECT lower(toString(login)) FROM {{ PPD }}
 {% set CALD = '' if custom or (have and pmode in CUTS) else ('all' if not have else ('dash' if pmode == 'report' and repids|length == 1 else '')) %}
 {% set OUT_MAX = NAMES_MAX %}{#- «вне ЦА» (при ЦА по условиям) поимённо — не больше стольких, самые активные -#}
 WITH
+  {# Сохранённые ЦА отчётов: отчёт × логин (report_ta_sql.py) #}
+  tam AS (SELECT t.did AS did, toString(ifNull(s.login, '')) AS lg FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS did, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_org)){% endcall %} AS c_org, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_spec)){% endcall %} AS c_spec, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_stream)){% endcall %} AS c_stream, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_hq)){% endcall %} AS c_hq, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_it)){% endcall %} AS c_it, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_head)){% endcall %} AS c_head, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_adg)){% endcall %} AS c_adg FROM prod_proteus.pa_next_ta) t CROSS JOIN prod_proteus.pa_next_staffx s LEFT JOIN (SELECT toString(ifNull(login, '')) AS glg, groupUniqArray(toString(ifNull(ad_group, ''))) AS gs FROM prod_proteus.pa_next_adg_member GROUP BY glg) g ON g.glg = toString(ifNull(s.login, '')) WHERE toString(ifNull(s.login, '')) != '' AND (empty(t.c_org) OR arrayExists(pz -> toString(ifNull(s.op, '')) = pz OR startsWith(toString(ifNull(s.op, '')), concat(pz, ' › ')), t.c_org)) AND (empty(t.c_spec) OR has(t.c_spec, toString(ifNull(s.sp, '')))) AND (empty(t.c_stream) OR has(t.c_stream, toString(ifNull(s.st, '')))) AND (empty(t.c_hq) OR has(t.c_hq, toString(ifNull(s.hqc, '')))) AND (empty(t.c_it) OR has(t.c_it, toString(ifNull(s.itc, '')))) AND (empty(t.c_head) OR (has(t.c_head, '1') AND ifNull(s.hdf, 0) = 1) OR (has(t.c_head, 'n') AND ifNull(s.hdf, 0) != 1)) AND (empty(t.c_adg) OR hasAny(t.c_adg, ifNull(g.gs, CAST(array(), 'Array(String)'))))),
 
 {% if not cap.bad %}
 {% if calogin %}

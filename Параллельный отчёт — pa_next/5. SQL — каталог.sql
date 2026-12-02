@@ -258,6 +258,8 @@ SELECT lg FROM (
 {%- endmacro %}
 {% set RC = "multiIf(bitCount(bitAnd(pd, 1073741823)) >= 12, 4, bitCount(bitAnd(pw, 255)) >= 6, 3, bitCount(bitAnd(pm, 7)) >= 2, 2, bitAnd(pm, 7) != 0, 1, 0)" %}
 WITH
+  {# Сохранённые ЦА отчётов: отчёт × логин (report_ta_sql.py) #}
+  tam AS (SELECT t.did AS did, toString(ifNull(s.login, '')) AS lg FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS did, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_org)){% endcall %} AS c_org, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_spec)){% endcall %} AS c_spec, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_stream)){% endcall %} AS c_stream, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_hq)){% endcall %} AS c_hq, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_it)){% endcall %} AS c_it, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_head)){% endcall %} AS c_head, {% call H() %}arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), f_adg)){% endcall %} AS c_adg FROM prod_proteus.pa_next_ta) t CROSS JOIN prod_proteus.pa_next_staffx s LEFT JOIN (SELECT toString(ifNull(login, '')) AS glg, groupUniqArray(toString(ifNull(ad_group, ''))) AS gs FROM prod_proteus.pa_next_adg_member GROUP BY glg) g ON g.glg = toString(ifNull(s.login, '')) WHERE toString(ifNull(s.login, '')) != '' AND (empty(t.c_org) OR arrayExists(pz -> toString(ifNull(s.op, '')) = pz OR startsWith(toString(ifNull(s.op, '')), concat(pz, ' › ')), t.c_org)) AND (empty(t.c_spec) OR has(t.c_spec, toString(ifNull(s.sp, '')))) AND (empty(t.c_stream) OR has(t.c_stream, toString(ifNull(s.st, '')))) AND (empty(t.c_hq) OR has(t.c_hq, toString(ifNull(s.hqc, '')))) AND (empty(t.c_it) OR has(t.c_it, toString(ifNull(s.itc, '')))) AND (empty(t.c_head) OR (has(t.c_head, '1') AND ifNull(s.hdf, 0) = 1) OR (has(t.c_head, 'n') AND ifNull(s.hdf, 0) != 1)) AND (empty(t.c_adg) OR hasAny(t.c_adg, ifNull(g.gs, CAST(array(), 'Array(String)'))))),
 
 {% if not cap.bad %}
 {% if calogin %}
@@ -295,7 +297,7 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
     {%- if loginf %} AND e.login IN {{ q(loginf) }}{% endif %}
     {%- if exlf %} AND e.login NOT IN {{ q(exlf) }}{% endif %}
     {%- if custom %} AND lower(toString(e.login)) {% if segv == 'out' %}NOT {% endif %}IN (SELECT arrayJoin((SELECT groupArray(*) FROM ({{ caset() }})))){% endif %}
-    {%- if segv in ['reach', 'out'] and not custom %} AND {% if segv == 'out' %}NOT {% endif %}if(toInt32(ifNull(e.dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))){% endif %}
+    {%- if segv in ['reach', 'out'] and not custom %} AND {% if segv == 'out' %}NOT {% endif %}if(toInt32(ifNull(e.dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(did, lg) AS __x FROM tam)))), (toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))){% endif %}
     {%- if attrson %} AND e.login IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT login AS __x FROM prod_proteus.pa_next_emp_attrs WHERE 1=1{% if lv3 and lv4 %} AND (lvl3_management_unit_nm IN {{ q(lv3) }} OR lvl4_management_unit_nm IN {{ q(lv4) }}){% elif lv3 %} AND lvl3_management_unit_nm IN {{ q(lv3) }}{% elif lv4 %} AND lvl4_management_unit_nm IN {{ q(lv4) }}{% endif %}{% if strm %} AND emp_stream_desc IN {{ q(strm) }}{% endif %}{% if spcf %} AND emp_specialization_desc IN {{ q(spcf) }}{% endif %}{% if adgf %} AND hasAny(ad_groups, {{ qa(adgf) }}){% endif %}{% if headsv == '1' %} AND management_head_flg = 1{% elif headsv == 'n' %} AND management_head_flg = 0{% endif %}{% if OC %} AND ({{ OC|join(' OR ') }}){% endif %})))){% endif %}
   ),
   kx AS (
@@ -317,7 +319,7 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
         )){% endcall %} AS kk, kk.1 AS kd, kk.2 AS k0,
         if(kk.1 = 9, lower(p.login), p.login) AS login, p.msk AS m0, p.v_cur AS v_cur, p.dmax AS dmax, p.pd AS pd0, p.pw AS pw0, p.pm AS pm0
         {%- if WITH_CA %},
-        {% if custom %}toUInt8(1){% else %}toUInt8(if(toInt32(p.did) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(p.did), lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member)))), (p.did, lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc)))))){% endif %} AS acc0
+        {% if custom %}toUInt8(1){% else %}{% call H() %}toUInt8(if(toInt32(p.did) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))), (toInt32(p.did), lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(did, lg) AS __x FROM tam)))), (p.did, lower(p.login)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, {% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc)))))){% endcall %}{% endif %} AS acc0
         {%- endif %}
       FROM evd p
       INNER JOIN prod_proteus.pa_next_dash_meta mm ON mm.dashboard_id = p.did
@@ -345,7 +347,7 @@ cap_masters AS (SELECT login FROM prod_proteus.pa_next_person_id_map WHERE statu
     {%- if WITH_CA %}
     LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS u FROM prod_proteus.pa_next_pair
       WHERE toInt32(ifNull(dashboard_id, 0)) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM prod_proteus.pa_next_ta)))) AND isNotNull(login){% if excv == '1' %} AND ifNull(own_flg, 0) = 0{% endif %}
-        AND bitAnd(toUInt64(ifNull(msk_{{ GK }}, 0)), {{ CUR }}) != 0 AND (toInt32(ifNull(dashboard_id, 0)), lower(toString(login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM prod_proteus.pa_next_ta_member))))
+        AND bitAnd(toUInt64(ifNull(msk_{{ GK }}, 0)), {{ CUR }}) != 0 AND (toInt32(ifNull(dashboard_id, 0)), lower(toString(login))) IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(did, lg) AS __x FROM tam))))
       GROUP BY tdid) tu ON tu.tdid = toInt32(ifNull(dashboard_id, 0))
     {%- endif %}
     WHERE ifNull(exc, -1) = {{ excv }} AND dashboard_id IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT dashboard_id AS __x FROM dash_ok))))
@@ -546,7 +548,7 @@ FROM (
     LEFT JOIN prod_proteus.pa_next_dash_meta m ON m.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
     {%- if WITH_CA %}
     LEFT JOIN prod_proteus.pa_next_dash_ca c ON c.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
-    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS n FROM prod_proteus.pa_next_ta_member GROUP BY tdid) tn ON tn.tdid = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
+    LEFT JOIN (SELECT did AS tdid, toUInt64(count()) AS n FROM tam GROUP BY tdid) tn ON tn.tdid = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))
     {%- if custom and excv == '1' %}
     {#- ЦА по условиям без владельцев отчёта (как панель при «Без владельцев»): их визиты — свои. #}
     LEFT JOIN (SELECT dashboard_id, toInt64(count()) AS n_own FROM (SELECT dashboard_id, {% call H() %}lower(toString(arrayJoin(owners_string))){% endcall %} AS ow FROM prod_proteus.pa_next_dash_meta)

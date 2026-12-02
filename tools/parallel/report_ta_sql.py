@@ -48,15 +48,35 @@ def add_ta(text, part):
 
 
 # ---------- ЦА отчёта как определение ЦА, не фильтр (02.12) ----------
-# У отчёта с сохранённой ЦА его ЦА — её состав (prod_proteus.pa_next_ta_member: отчёт × логин, нода pa_next_ta раскрывает
-# условия по штату раз в 30 минут); у остальных — права, как было (pa_next_pair_acc / pa_next_dash_ca / pa_next_dash_acl).
+# У отчёта с сохранённой ЦА его ЦА — её состав (MEMSQL: условия × штат, считается в запросе); у остальных — права, как
+# было (pa_next_pair_acc / pa_next_dash_ca / pa_next_dash_acl).
 # Подмена — везде, где отчёт уже считает «из ЦА / вне ЦА» без сужения зрителей: «Охват ЦА» и колонка «ЦА» каталога,
 # сегменты «Кто смотрит», KPI, воронка и ряд охвата панели. ЦА по условиям строки (custom) не меняется.
-# Пустые pa_next_ta / pa_next_ta_member → ответ прежний (регресс verify_cluster.py).
-TA_MEMBER = 'prod_proteus.pa_next_ta_member'
+# Пустая pa_next_ta → ответ прежний (регресс verify_cluster.py).
+# Состав ЦА считается здесь же, в ClickHouse: условия pa_next_ta × штат pa_next_staffx (+ pa_next_adg_member) ежедневной
+# ноды — по правилам строки «Целевая аудитория» (caset): подразделение берёт и всех ниже, внутри условия — «или», между
+# условиями — «и». Получасовая нода выгружает только условия (ноуты не видят таблиц друг друга, 02.12).
+# Один раз на запрос — CTE tam (отчёт × логин); остальные места ссылаются на него: текст запроса не растёт (разбор
+# Superset растёт с длиной текста, 02.12: шесть копий условия — каталог 0,6 → 2,0 с).
+def _arr(c):
+    return "arrayFilter(x -> x != '', arrayMap(x -> toString(ifNull(x, '')), " + c + "))"
+_OP = "toString(ifNull(s.op, ''))"
+MEMSQL = ("SELECT t.did AS did, toString(ifNull(s.login, '')) AS lg FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS did, "
+          + ", ".join("{% call H() %}" + _arr('f_' + d) + "{% endcall %} AS c_" + d for d in ['org', 'spec', 'stream', 'hq', 'it', 'head', 'adg']) + " FROM " + TA_TABLE + ") t"
+          " CROSS JOIN prod_proteus.pa_next_staffx s"
+          " LEFT JOIN (SELECT toString(ifNull(login, '')) AS glg, groupUniqArray(toString(ifNull(ad_group, ''))) AS gs FROM prod_proteus.pa_next_adg_member GROUP BY glg) g"
+          " ON g.glg = toString(ifNull(s.login, ''))"
+          " WHERE toString(ifNull(s.login, '')) != ''"
+          " AND (empty(t.c_org) OR arrayExists(pz -> " + _OP + " = pz OR startsWith(" + _OP + ", concat(pz, ' › ')), t.c_org))"
+          " AND (empty(t.c_spec) OR has(t.c_spec, toString(ifNull(s.sp, ''))))"
+          " AND (empty(t.c_stream) OR has(t.c_stream, toString(ifNull(s.st, ''))))"
+          " AND (empty(t.c_hq) OR has(t.c_hq, toString(ifNull(s.hqc, ''))))"
+          " AND (empty(t.c_it) OR has(t.c_it, toString(ifNull(s.itc, ''))))"
+          " AND (empty(t.c_head) OR (has(t.c_head, '1') AND ifNull(s.hdf, 0) = 1) OR (has(t.c_head, 'n') AND ifNull(s.hdf, 0) != 1))"
+          " AND (empty(t.c_adg) OR hasAny(t.c_adg, ifNull(g.gs, CAST(array(), 'Array(String)'))))")
+TAM_CTE = "  {# Сохранённые ЦА отчётов: отчёт × логин (report_ta_sql.py) #}\n  tam AS (" + MEMSQL + "),\n"
 TAIDS = "(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(ifNull(dashboard_id, 0)) AS __x FROM " + TA_TABLE + "))))"
-TAMEM = ("(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(toInt32(ifNull(dashboard_id, 0)), toString(ifNull(login, ''))) AS __x FROM "
-         + TA_MEMBER + "))))")
+TAMEM = "(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple(did, lg) AS __x FROM tam))))"
 PAIRACC = ("(SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT tuple({% call H() %}toInt32(ifNull(dashboard_id, 0)){% endcall %}, "
            "{% call H() %}toString(ifNull(login, '')){% endcall %}) AS __x FROM prod_proteus.pa_next_pair_acc))))")
 
@@ -69,10 +89,12 @@ def _swap(text, old, new, what):
 
 def ta_overlay(text, part):
     """каталог и панель: ЦА отчёта с сохранённой ЦА = её состав (вызывать после сбора таблиц проверки версии)"""
+    if part in ('cat', 'one'):
+        text = _swap(text, "\nWITH\n", "\nWITH\n" + TAM_CTE, 'CTE tam')
     if part == 'cat':
         # пара «отчёт × логин» из ЦА отчёта: сохранённая ЦА — её состав, иначе права
         acc = "toUInt8((p.did, lower(p.login)) IN " + PAIRACC + ")"
-        text = _swap(text, acc, "toUInt8(if(toInt32(p.did) IN " + TAIDS + ", (toInt32(p.did), lower(p.login)) IN " + TAMEM + ", (p.did, lower(p.login)) IN " + PAIRACC + "))", 'acc0')
+        text = _swap(text, acc, "{% call H() %}toUInt8(if(toInt32(p.did) IN " + TAIDS + ", (toInt32(p.did), lower(p.login)) IN " + TAMEM + ", (p.did, lower(p.login)) IN " + PAIRACC + ")){% endcall %}", 'acc0')
         pair = "(toInt32(ifNull(e.dashboard_id, 0)), lower(toString(e.login)))"
         seg = pair + " {% if segv == 'out' %}NOT {% endif %}IN " + PAIRACC
         text = _swap(text, seg, "{% if segv == 'out' %}NOT {% endif %}if(toInt32(ifNull(e.dashboard_id, 0)) IN " + TAIDS + ", " + pair + " IN " + TAMEM + ", " + pair + " IN " + PAIRACC + ")", 'segv')
@@ -81,7 +103,7 @@ def ta_overlay(text, part):
         text = _swap(text, "{% else %}ifNull(c.ca_n, 0){% endif %}", "{% else %}if(" + isrep + ", toInt64(ifNull(tn.n, 0)), toInt64(ifNull(c.ca_n, 0))){% endif %}", 'ca_n')
         text = _swap(text, "{% else %}ifNull(c.ca_wide, 0){% endif %}", "{% else %}if(" + isrep + ", toInt64(0), toInt64(ifNull(c.ca_wide, 0))){% endif %}", 'ca_wide')
         cj = "    LEFT JOIN prod_proteus.pa_next_dash_ca c ON c.dashboard_id = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))\n"
-        text = _swap(text, cj, cj + "    LEFT JOIN (SELECT toInt32(ifNull(dashboard_id, 0)) AS tdid, toUInt64(count()) AS n FROM " + TA_MEMBER +
+        text = _swap(text, cj, cj + "    LEFT JOIN (SELECT did AS tdid, toUInt64(count()) AS n FROM tam" +
                      " GROUP BY tdid) tn ON tn.tdid = if(kd = 1, ifNull(toInt32OrNull(k0), toInt32(0)), toInt32(0))\n", 'ca join')
         # готовые строки отчётов (без людских условий): «из ЦА заходили» у отчётов с сохранённой ЦА — по её составу.
         # Условия — в WHERE, в агрегате только count(): countIf(… IN …) в подзапросе LEFT JOIN к распределённой таблице на
@@ -107,6 +129,6 @@ def ta_overlay(text, part):
                "        SELECT m.login FROM prod_proteus.pa_next_adg_member m\n"
                "        WHERE m.ad_group IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT principal AS __x FROM prod_proteus.pa_next_dash_acl WHERE kind = 'group' AND " + ok + nota + "))))\n"
                "        UNION ALL\n"
-               "        SELECT toString(ifNull(login, '')) FROM " + TA_MEMBER + " WHERE " + ok + "\n{%- endmacro %}")
+               "        SELECT lg FROM tam WHERE did IN (SELECT arrayJoin((SELECT groupArray(__x) FROM (SELECT toInt32(dashboard_id) AS __x FROM dash_ok))))\n{%- endmacro %}")
         text = _swap(text, old, new, 'accset')
     return text

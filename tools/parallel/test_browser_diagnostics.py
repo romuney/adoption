@@ -7,7 +7,7 @@ from test_ui_viewport import mount
 
 
 def main():
-    collector = (OUT / '13. Консоль — диагностика интерфейса.js').read_text()
+    collector = (OUT / 'Проверки/13. Консоль — диагностика интерфейса.js').read_text()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path='/usr/bin/chromium', headless=True)
         page = browser.new_page(viewport={'width': 1366, 'height': 768})

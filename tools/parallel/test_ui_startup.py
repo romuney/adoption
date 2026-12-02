@@ -102,7 +102,7 @@ def main():
                     assert frame.evaluate('window.__paNext.lastRows.cat.serial')==helper.evaluate('window.__paNextLoader.n')
                     # Timing recorder works from the opaque parent, without raw state.
                     page.evaluate('()=>{window.__savedFetch=fetch}')
-                    page.evaluate((ui.OUT/'16. Консоль — скорость загрузки.js').read_text())
+                    page.evaluate((ui.OUT/'Проверки/16. Консоль — скорость загрузки.js').read_text())
                     exported=json.loads(page.evaluate('__paNextPerf.finish()'))
                     assert exported['report'] and exported['report'][0]['performance']['events']
                     serialized=json.dumps(exported)

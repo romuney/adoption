@@ -49,7 +49,7 @@ def main():
             if result.returncode or errors:raise AssertionError((tool,version,result.returncode,errors))
             reports.append(dict(tool=tool,sqlparse=version,variants=variants,errors=errors,warnings=warnings,warnings_count=len(warnings)))
             print('PASS:',tool,version,variants,'variants;',len(warnings),'warnings',flush=True)
-    lab_file=OUT/'11. SQL Lab — готовность витрин.sql'
+    lab_file=OUT/'Проверки/11. SQL Lab — готовность витрин.sql'
     with (a.output/'sql-lab.json').open('w') as stream:
         subprocess.run([sys.executable,str(KIT/'sqlgate.py'),'--sqllab',str(lab_file),'--json'],stdout=stream,cwd=ROOT,check=True)
     lab=json.loads((a.output/'sql-lab.json').read_text())

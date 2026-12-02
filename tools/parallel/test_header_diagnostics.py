@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 from header_reveal import header_reveal_css
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'Параллельный отчёт — pa_next/15. Консоль — диагностика шапки.js'
+SOURCE = ROOT / 'Параллельный отчёт — pa_next/Проверки/15. Консоль — диагностика шапки.js'
 
 
 def main():

@@ -29,7 +29,7 @@ ORDER BY table_name
 """
 sql=sql.replace('TABLE_COUNT', str(len(manifest['exports'])))
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--check',action='store_true');a=p.parse_args()
-target=OUT/'11. SQL Lab — готовность витрин.sql'
+target=OUT/'Проверки/11. SQL Lab — готовность витрин.sql'
 if a.check:
     assert target.read_text()==sql,'SQL Lab probe needs rebuild'
 else:target.write_text(sql)

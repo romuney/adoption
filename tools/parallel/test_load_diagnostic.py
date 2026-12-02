@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[2]
-CODE=(ROOT/'Параллельный отчёт — pa_next/16. Консоль — скорость загрузки.js').read_text()
+CODE=(ROOT/'Параллельный отчёт — pa_next/Проверки/16. Консоль — скорость загрузки.js').read_text()
 
 
 def main():

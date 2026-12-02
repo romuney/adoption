@@ -271,7 +271,7 @@ print('PA NEXT: all data tables uploaded; generation published ready')
     generated = {'1. Helicopter — pa_next.yaml': yaml.dump(data, Dumper=LiteralDumper, allow_unicode=True, sort_keys=False, width=120),
                  'src/export.py': export}
     patch = next(p['code'] for p in paragraphs if p['title'] == TITLES['1a'])
-    generated['12. GP — замена ускорения 1a.sql'] = (
+    generated['Проверки/12. GP — замена ускорения 1a.sql'] = (
         '-- Код параграфа «' + TITLES['1a'] + '».\n'
         '-- Только для версии ноды, где ВСЕ pa_next_* находятся в рабочей схеме.\n'
         '-- Для перехода со старой версии usr_cross_data импортировать полный YAML.\n'
@@ -295,7 +295,7 @@ print('PA NEXT: all data tables uploaded; generation published ready')
                     gp_text_compatibility={'paragraph': TITLES['1a'],
                                            'empty_levels': 'Exact inherited CH 24.8 Unicode set, matched on UTF8 hex',
                                            'fio_packing': 'Byte-delimited UTF8 hex; original compact alphabet and escaping',
-                                           'patch': '12. GP — замена ускорения 1a.sql',
+                                           'patch': 'Проверки/12. GP — замена ускорения 1a.sql',
                                            'sql_ascii_limit': 'Text bytes must be valid UTF8; unknown legacy bytes are not guessed'},
                     source_optimization={'unused_column': 'max_date', 'replacement': 'cast(null as timestamp)', 'removed_scalar_max_subqueries': 2,
                                          'proof': 'No max_date identifier in final production base GP or accelerators; exact business-column event and 12-table GP regression'},

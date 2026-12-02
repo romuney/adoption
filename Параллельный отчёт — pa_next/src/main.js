@@ -18,6 +18,8 @@
   if (ST.timer) clearInterval(ST.timer);
   __BRAND__
   ST.apply = typeof applyCrossFilter === 'function' ? applyCrossFilter : null;
+  // Ссылки из чарта (Proteus, 02.12): openLink(url) открывает разрешённый адрес в новой вкладке; нет функции — null.
+  ST.openLink = typeof openLink === 'function' ? openLink : null;
   var hosts = document.querySelectorAll('[_echarts_instance_]'), host = hosts.length ? hosts[hosts.length - 1] : null;
   if (!host) return;
   // Platform pixel dimensions can lag behind the dashboard CSS. Only the

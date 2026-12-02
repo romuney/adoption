@@ -55,7 +55,7 @@ def run(browser, me, scale=1, head_mut=None, wait=True):
     for part, data in [('cat', cat_data), ('one', transport_rows['one'])]:
         page.locator('iframe[name="' + part + '"]').evaluate('(el,html)=>el.srcdoc=html', doc(part, transport_scripts[part], data))
     html = ('<!doctype html><html><head><meta charset="utf-8"><style>html,body{height:100%;margin:0}div[_echarts_instance_]{height:100%;position:relative}</style></head><body>'
-            '<div _echarts_instance_="x"></div><script>var data=' + json.dumps((head_mut or (lambda r: r))(head_rows()), ensure_ascii=False) + ';var emitted=[];var applyCrossFilter=function(m){emitted.push(m)};</script>'
+            '<div _echarts_instance_="x"></div><script>var data=' + json.dumps((head_mut or (lambda r: r))(head_rows()), ensure_ascii=False) + ';var emitted=[];var applyCrossFilter=function(m){emitted.push(m)};var opened=[];var openLink=function(u){opened.push(u)};</script>'
             '<script>' + transport_scripts['head'].replace('</script', '<\\/script') + '</script></body></html>')
     page.locator('iframe[name=report]').evaluate('(el,html)=>el.srcdoc=html', html)
     fr = page.frame(name='report')
@@ -204,6 +204,16 @@ def main():
         fr.locator('[data-caapply]').click(); pump()
         assert fr.locator('[data-ta-panel=save]').is_disabled() and 'Списки людей' in tab().inner_text()
         out.append('со списком людей кнопка выключена с объяснением')
+        # 9б. Иконка ссылки: openLink Proteus → отчёт в новой вкладке, строка не выбирается; Alt+клик — копирование.
+        sel_before = fr.evaluate("JSON.stringify(window.__paNext.intent.cat && window.__paNext.intent.cat.mask)")
+        lnk = fr.locator('.prb-lnkbtn[data-replink="' + PLAIN_REP + '"]').first
+        assert 'Открыть отчёт в новой вкладке' in (lnk.get_attribute('data-tip') or '')
+        lnk.click()
+        assert fr.evaluate('opened') == ['/superset/dashboard/' + PLAIN_REP + '/'], fr.evaluate('opened')
+        assert fr.evaluate("JSON.stringify(window.__paNext.intent.cat && window.__paNext.intent.cat.mask)") == sel_before
+        fr.locator('.prb-lnkbtn[data-replink="' + PLAIN_REP + '"]').first.click(modifiers=['Alt'])
+        assert len(fr.evaluate('opened')) == 1
+        out.append('иконка ссылки в каталоге: openLink открывает /superset/dashboard/<id>/ в новой вкладке, выбор не меняется; Alt+клик — копирование')
         assert not errors, errors
         page.close()
         # 10. Не владелец: ЦА отчёта действует, во вкладке — кто владельцы, кнопка выключена, запросов нет.

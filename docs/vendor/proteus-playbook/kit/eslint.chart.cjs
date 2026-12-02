@@ -24,6 +24,10 @@
 const SANDBOX = {
   // контракт Proteus
   data: 'readonly', applyCrossFilter: 'readonly', option: 'writable',
+  // openLink(url) — ссылка из чарта в новой вкладке (документация Proteus, раздел «Как открывать ссылки из графика»,
+  // 02.12.2026): только домены my.tbank.ru, proteus.tcsbank.ru, jira3.tcsbank.ru, wiki.tcsbank.ru; относительный путь —
+  // от адреса приложения. Звать через проверку typeof: на старом Proteus функции нет.
+  openLink: 'readonly',
   // окно, документ, таймеры. Голые parent, top, self, frames, screen, open, name, status, event НЕ объявлены нарочно: это
   // частые имена локальных переменных (top / left у геометрии), и забытый var с ними в браузере не падает, а тихо берёт
   // свойство окна. Пишите window.parent.postMessage(…), window.top, window.screen — голое имя no-undef поймает.

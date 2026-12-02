@@ -100,6 +100,17 @@ def augment_report_ca_cat(source):
                  "if (window.__paNext) { window.__paNext.taCat = { me: MODEL.me || '', meta: MODEL.meta || {} }; if (window.__paNext.taNotify) setTimeout(window.__paNext.taNotify, 0); }\n",
                  'catalogue model')
     s = _replace(s, 'function ownersHtml(m) {', CAT_FLAG + 'function ownersHtml(m) {', 'flag function')
+    # Иконка ссылки у отчёта (02.12): открыть отчёт в новой вкладке через openLink Proteus; Alt+клик или нет openLink —
+    # прежнее копирование адреса. Относительный путь Proteus разрешает к своему адресу (разрешённый домен).
+    s = _replace(s, "function linkTip(id) { return { text: 'Скопировать ссылку на отчёт', rows: [{ label: 'ID отчёта', value: String(id) }] }; }",
+                 "function linkTip(id) { var op = !!(window.__paNext && window.__paNext.openLink); return { text: op ? 'Открыть отчёт в новой вкладке' : 'Скопировать ссылку на отчёт', rows: [{ label: 'ID отчёта', value: String(id) }], note: op ? 'Alt+клик — скопировать ссылку' : null }; }",
+                 'link tip')
+    s = _replace(s, 'aria-label="Скопировать ссылку на отчёт"', 'aria-label="Открыть отчёт в новой вкладке"', 'link label')
+    s = _replace(s, "        var url = dashUrl(lnk.getAttribute('data-replink'));\n",
+                 "        var url = dashUrl(lnk.getAttribute('data-replink'));\n"
+                 "        if (!e.altKey && window.__paNext && window.__paNext.openLink) {\n"
+                 "          try { window.__paNext.openLink(CFG.dashPath + lnk.getAttribute('data-replink') + '/'); return; } catch (ignore) { /* дальше — копирование */ }\n"
+                 "        }\n", 'link open')
     s = _replace(s, "          (isFresh(x.m.created_dt) ? '<i class=\"' + CFG.ns + '-rflag new\"",
                  "          taFlag(x.id) + (isFresh(x.m.created_dt) ? '<i class=\"' + CFG.ns + '-rflag new\"", 'flag')
     return s

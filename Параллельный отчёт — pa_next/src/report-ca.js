@@ -148,6 +148,23 @@ function taSend(payload) {
       });
     }).catch(function () { return null; });
 }
+// Запасной путь (02.12): у чарта на бою закрыта сеть (CSP) — тот же запрос ссылкой GET в новой вкладке через openLink
+// Proteus. Тело — JSON в параметре p (base64url, UTF-8); флоу отвечает страницей с результатом (задание — файл 15 папки ЦА).
+var TA_LINK_MAX = 7500;
+function taLinkUrl(p) {
+  var b = btoa(unescape(encodeURIComponent(JSON.stringify(p)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return TA_URL + '?p=' + b;
+}
+function taCopy(text, done) {
+  function legacy() {
+    var ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta); ta.select(); var ok = false;
+    try { ok = document.execCommand('copy'); } catch (ignore) { ok = false; }
+    document.body.removeChild(ta); done(ok);
+  }
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { done(true); }, legacy); return; } } catch (ignore) { /* нет Clipboard API */ }
+  legacy();
+}
 function taValidate(p) {
   if (!/^[A-Za-z0-9._@-]{1,128}$/.test(p.login || '')) return 'Логин не получен от каталога — обнови отчёт и попробуй ещё раз.';
   if (!/^\d{1,18}$/.test(String(p.dashboard_id))) return 'Выбери в каталоге один отчёт.';
@@ -249,6 +266,11 @@ function taPanelHtml() {
     (t && c.owner ? '<button type="button" class="pa-next-ta-btn" data-ta-panel="drop"' + (busy ? ' disabled' : '') + '>' + (S.arm === c.one ? 'Точно снять? Нажми ещё раз' : 'Снять ЦА') + '</button>' : '') + '</div>' +
     (why && c.owner ? '<div class="pa-next-ta-sub">' + esc(why) + '</div>' : '') +
     '<div class="pa-next-ta-status" role="status" aria-live="polite">' + esc(ui.status || '') + '</div>' +
+    (ui.link ? '<div class="pa-next-ta-note info">' + (ui.link.long ? 'Условий слишком много для ссылки — сократи выбор.'
+      : (ui.link.opened ? 'Открыли вкладку n8n — результат ' + (ui.link.action === 'save' ? 'сохранения' : 'снятия') + ' там. ' : 'Отчёт не смог сам открыть n8n. ') +
+        'Не открылась — скопируй ссылку и открой её в браузере. У остальных ЦА изменится в течение 30 минут после успеха.') + '</div>' +
+      (ui.link.long ? '' : '<div class="pa-next-ta-link"><input type="text" readonly value="' + esc(ui.link.url) + '" aria-label="Ссылка на сохранение ЦА">' +
+        '<button type="button" class="pa-next-ta-btn" data-ta-panel="copy">' + esc(ui.copied ? 'Скопировано ✓' : 'Скопировать ссылку') + '</button></div>') : '') +
     (ui.err ? '<div class="pa-next-ta-err" role="alert">' + esc(ui.err) + '</div>' : '') + '</div>';
   return '<div class="pa-next-ta"><div class="pa-next-ta-main">' + now + form + '</div>' + taSteps(c) + '</div>';
 }
@@ -272,7 +294,7 @@ function taSubmit(action, expected) {
   if (!S.attempt || S.attempt.key !== key) S.attempt = { key: key, request: taUuid() };
   p.request_id = S.attempt.request;
   var bad = taValidate(p);
-  ui.err = bad; ui.over = null;
+  ui.err = bad; ui.over = null; ui.link = null;
   if (bad) { taRerenderOne(); return; }
   ui.busy = true; ui.status = save ? 'Сохраняем…' : 'Снимаем…';
   taRerenderOne();
@@ -286,6 +308,13 @@ function taSubmit(action, expected) {
       if (window.__paNext && window.__paNext.taRerenderCat) window.__paNext.taRerenderCat();
       taSync(); return;
     }
+    if (!res) {
+      // Сеть чарту закрыта: открываем запрос ссылкой (openLink), ссылку оставляем во вкладке — скопировать вручную.
+      var url = taLinkUrl(p), ol = window.__paNext && window.__paNext.openLink;
+      ui.link = { url: url, action: action, opened: false, long: url.length > TA_LINK_MAX };
+      if (ol && !ui.link.long) { try { ol(url); ui.link.opened = true; } catch (ignore) { ui.link.opened = false; } }
+      ui.err = ''; taRerenderOne(); return;
+    }
     ui.err = taError(res);
     var jj = (res && res.json) || {}, dt = jj.detail || {};
     // Версии нет на экране (ещё не выгружена или ЦА сняли): владелец решает сам — с тем же request_id.
@@ -297,6 +326,7 @@ function taPanelClick(ev) {
   var b = ev.target && ev.target.closest ? ev.target.closest('[data-ta-panel]') : null;
   if (!b || b.disabled) return;
   var S = taState(), c = taCtx(), act = b.getAttribute('data-ta-panel'), ui = S.ui[c.one] || {};
+  if (act === 'copy' && ui.link) { taCopy(ui.link.url, function (ok) { ui.copied = ok; taRerenderOne(); setTimeout(function () { ui.copied = false; taRerenderOne(); }, 2500); }); return; }
   if (act === 'save') taSubmit('save');
   else if (act === 'over' && ui.over) taSubmit(ui.over.action, ui.over.v);
   else if (act === 'drop') {

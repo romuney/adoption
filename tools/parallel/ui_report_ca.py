@@ -44,6 +44,8 @@ CSS = (
     '.pa-next-ta-steps li::before{content:counter(s);position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;background:#EAF0FC;color:#245FD4;font:700 11px/18px Arial;text-align:center}'
     '.pa-next-ta-steps b,.pa-next-ta-note b{color:inherit;font-weight:700}.pa-next-ta-steps b{color:#23272e}'
     '.pa-next-ta-note{border-radius:9px;padding:7px 10px;margin-top:8px}'
+    '.pa-next-ta-note.info{background:#EAF0FC;color:#1B4AA8}'
+    '.pa-next-ta-link{display:flex;gap:8px;margin-top:8px}.pa-next-ta-link input{flex:1 1 auto;min-width:0;height:32px;border:1px solid #e7e9ee;border-radius:9px;padding:0 10px;font:400 11.5px Arial,Helvetica,sans-serif;color:#454b55;background:#f6f7f9}'
     '.pa-next-ta-note.ok{background:#e3f6e9;color:#0a6b2f}.pa-next-ta-note.warn{background:#fffaf1;color:#8a5a00;box-shadow:inset 0 0 0 1px #f0dcb4}'
     '.pa-next-one .pa-next-ta :is(button,input):focus-visible{outline:2px solid #245FD4;outline-offset:2px}'
     # широкая панель (≥ 1280 px): колонка «блок настройки + карточка ЦА» слева от воронки

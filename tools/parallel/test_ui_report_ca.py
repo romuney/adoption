@@ -175,7 +175,18 @@ def main():
         plan.extend([('abort',), (403, {'ok': False, 'error': 'not_owner', 'detail': {'owners': ['own3', 'own21']}}),
                      (409, {'ok': False, 'error': 'version_conflict', 'detail': {'current_version': 5, 'saved_by': 'd.sokolov'}}),
                      (200, {'ok': True, 'replay': True, 'action': 'save', 'dashboard_id': int(REP), 'version': 6, 'saved_by': OWNER, 'saved_at': '2026-11-30T12:05:00Z'})])
-        fr.locator('[data-ta-panel=save]').click(); alert_has('Не удалось сохранить')
+        fr.locator('[data-ta-panel=save]').click()
+        # сеть закрыта (CSP на бою) → тот же запрос ссылкой через openLink, ссылку можно скопировать
+        fr.wait_for_function("document.querySelector('.pa-next-ta-link input')")
+        url = fr.evaluate('opened[opened.length-1]')
+        assert url.startswith(TA_URL + '?p='), url
+        import base64
+        b = url.split('?p=')[1]; link_body = json.loads(base64.urlsafe_b64decode(b + '=' * (-len(b) % 4)).decode('utf-8'))
+        assert link_body == calls[-1]['body'], (link_body, calls[-1]['body'])
+        assert 'Открыли вкладку n8n' in fr.locator('.pa-next-ta').inner_text()
+        assert fr.locator('.pa-next-ta-link input').input_value() == url
+        fr.locator('[data-ta-panel=copy]').click()
+        fr.wait_for_function("document.querySelector('[data-ta-panel=copy]').textContent.indexOf('Скопировано')>=0")
         fr.locator('[data-ta-panel=save]').click(); alert_has('own3, own21')
         fr.locator('[data-ta-panel=save]').click(); alert_has('d.sokolov сохранил v5')
         assert fr.locator('[data-ta-panel=over]').inner_text() == 'Сохранить поверх v5'
@@ -184,7 +195,7 @@ def main():
         fr.wait_for_function("document.querySelector('.phead-ttl em.ta')&&document.querySelector('.phead-ttl em.ta').textContent.indexOf('v6')>=0")
         ids = {x['body']['request_id'] for x in calls[-4:]}
         assert len(ids) == 1 and calls[-1]['body']['expected_version'] == 5 and calls[-2]['body']['expected_version'] == 3, [x['body']['expected_version'] for x in calls[-4:]]
-        out.append('ошибки: сеть → «Не удалось сохранить», 403 → владельцы, 409 → «d.sokolov сохранил v5» и «Сохранить поверх v5»; все попытки одного содержимого — один request_id; replay → v6')
+        out.append('сеть закрыта → тот же запрос ссылкой через openLink (тело в ?p= совпадает), ссылка во вкладке и «Скопировать ссылку»; 403 → владельцы, 409 → «d.sokolov сохранил v5» и «Сохранить поверх v5»; все попытки одного содержимого — один request_id; replay → v6')
         # 8. Снятие (два нажатия) → бейдж и пометка уходят; следующее сохранение ждёт версию снятия.
         fr.locator('[data-ta-panel=drop]').click()
         assert 'Точно снять' in fr.locator('[data-ta-panel=drop]').inner_text()
@@ -208,11 +219,12 @@ def main():
         sel_before = fr.evaluate("JSON.stringify(window.__paNext.intent.cat && window.__paNext.intent.cat.mask)")
         lnk = fr.locator('.prb-lnkbtn[data-replink="' + PLAIN_REP + '"]').first
         assert 'Открыть отчёт в новой вкладке' in (lnk.get_attribute('data-tip') or '')
+        n_open = fr.evaluate('opened.length')
         lnk.click()
-        assert fr.evaluate('opened') == ['/superset/dashboard/' + PLAIN_REP + '/'], fr.evaluate('opened')
+        assert fr.evaluate('opened').pop() == '/superset/dashboard/' + PLAIN_REP + '/' and fr.evaluate('opened.length') == n_open + 1, fr.evaluate('opened')
         assert fr.evaluate("JSON.stringify(window.__paNext.intent.cat && window.__paNext.intent.cat.mask)") == sel_before
         fr.locator('.prb-lnkbtn[data-replink="' + PLAIN_REP + '"]').first.click(modifiers=['Alt'])
-        assert len(fr.evaluate('opened')) == 1
+        assert fr.evaluate('opened.length') == n_open + 1
         out.append('иконка ссылки в каталоге: openLink открывает /superset/dashboard/<id>/ в новой вкладке, выбор не меняется; Alt+клик — копирование')
         assert not errors, errors
         page.close()

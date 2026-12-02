@@ -144,24 +144,27 @@ def main():
         assert fr.locator('.pa-next-head [data-ta-panel],.pa-next-head [data-ta-save]').count() == 0
         out.append('один отчёт с ЦА: фильтры не меняются — видны все зрители, ЦА отчёта подсвечена (бейдж «ЦА отчёта · v2»); кнопок в строке нет')
         # 2б. Колонка «ЦА» каталога: у подтверждённой ЦА — ✓, у остальных — бледно, «по правам».
-        assert fr.locator('.prb-urow[data-rep="' + REP + '"] td.pa-next-cov-ok .pa-next-cov-chk').count() == 1
+        ok_td = fr.locator('.prb-urow[data-rep="' + REP + '"] td.pa-next-cov-ok')
+        assert ok_td.count() == 1 and '✓' not in ok_td.inner_text() and ok_td.evaluate('e=>getComputedStyle(e).fontWeight') == '700'
         assert fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] td.pa-next-cov-ok').count() == 0
         assert 'по правам' in (fr.locator('.prb-urow[data-rep="' + PLAIN_REP + '"] td.pa-next-cov-acc').first.get_attribute('data-tip') or '')
-        out.append('колонка «ЦА» каталога: ✓ у процента по ЦА владельца, бледный «по правам» у остальных')
+        out.append('колонка «ЦА» каталога: процент по ЦА владельца — зелёный жирный, без лишних символов; «по правам» — серый')
         # 2в. Динамика: у отчёта с ЦА по умолчанию «По ЦА» (из ЦА / вне ЦА), переключатель «По новизне».
         # выбор каталога уходит панели с задержкой (debounce): дождаться запроса и ответить
         fr.wait_for_function("window.__paNext.masks.cat && window.__paNext.masks.cat.length > 0", timeout=5000); pump()
         fr.wait_for_function("document.querySelector('[data-pa-next-host=one]').getAttribute('data-pa-next-state') === 'ready'", timeout=5000)
         fr.locator('.pone-sub-tab[data-view="view:dyn"]').click(); page.wait_for_timeout(150)
         dsp = fr.locator('.pa-next-dsplit')
-        assert dsp.count() == 1 and 'active' in (fr.locator('[data-dsplit=ca]').get_attribute('class') or ''), 'разбивка по ЦА по умолчанию'
-        assert fr.locator('[data-legca=ca]').count() == 1 and 'ЦА —' in fr.locator('.pone-legend').inner_text()
+        assert dsp.count() == 1 and 'active' in (fr.locator('[data-dsplit=nov]').get_attribute('class') or ''), 'по умолчанию — по новизне'
+        assert fr.locator('[data-leg=new]').count() == 1
+        fr.locator('[data-dsplit=ca]').click(); page.wait_for_timeout(100)
+        assert fr.locator('[data-legca=ca]').count() == 1 and 'ЦА —' not in fr.locator('.pone-legend').inner_text()
         bk = json.loads(fr.locator('rect[data-dyn=users]').get_attribute('data-bk'))
         assert all(b['ca'] is not None and b['ca'] + b['ou'] == b['u'] for b in bk), bk[:3]
         fr.locator('[data-dsplit=nov]').click(); page.wait_for_timeout(100)
         assert fr.locator('[data-leg=new]').count() == 1 and fr.locator('[data-legca]').count() == 0
         page.screenshot(path='/tmp/pa-next-report-ca-dyn.png')
-        out.append('«Динамика»: у отчёта с ЦА по умолчанию «По ЦА» (из ЦА + вне ЦА = все пользователи шага), переключение «По новизне»')
+        out.append('«Динамика»: по умолчанию «По новизне», переключатель «По ЦА» виден сразу; по ЦА — из ЦА + вне ЦА = все пользователи шага, без отдельной пилюли доли')
         # 3. Вкладка «Настрой свою ЦА»: всех зрителей, ЦА подсвечена; «Показать только ЦА отчёта» — явный фильтр пилюлями.
         t = tab()
         tb = fr.locator('.pone-sub-tab[data-view="view:path"]').inner_text()

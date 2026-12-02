@@ -11,17 +11,21 @@ function taArea() {
   ids.forEach(function (id) { var t = S.taInfo ? S.taInfo(id) : null; if (t && t.server) saved.push({ id: id, t: t }); });
   return { ids: ids, saved: saved, key: JSON.stringify(ids) };
 }
+// Переключатель виден сразу у области с ЦА владельца (данные по ЦА ещё могут догружаться — тогда в графике загрузка),
+// у остальных — когда ЦА посчитана и не «почти вся компания». По умолчанию всегда «по новизне» (владелец 03.12: вид не
+// должен меняться сам после догрузки).
 function taSplitOk() {
-  if (dynPeopleOn() || MODEL.preview) return false;
+  if (dynPeopleOn()) return false;
+  if (MODEL.preview) return taArea().saved.length > 0;
   var t = caTotals();
   return t.ca > 0 && !wide();
 }
 function dynSplit() {
   if (!taSplitOk()) return 'nov';
-  var a = taArea(), pick = state.dynSplitPick;
-  if (pick && pick.key === a.key) return pick.v;
-  return a.saved.length && caModeNow() !== 'cond' ? 'ca' : 'nov';
+  var pick = state.dynSplitPick;
+  return pick && pick.key === taArea().key ? pick.v : 'nov';
 }
+function taSplitPend() { return dynSplit() === 'ca' && !!MODEL.preview; }
 // Ряд «по ЦА»: из ЦА — люди ЦА, заходившие в шаге (тот же caSeries, что «Охват ЦА»), вне ЦА — остальные пользователи шага.
 function taSplitTs(ts) {
   var byK = {};
@@ -44,18 +48,17 @@ function taSplitTog(v) {
   return '<div class="' + N + '-sub-tabs tiny pa-next-dsplit" role="tablist" aria-label="Разбивка столбиков">' +
     b('nov', 'По новизне', 'Новые, вернувшиеся и продолжающие.') + b('ca', 'По ЦА', 'Из целевой аудитории и вне неё.') + '</div>';
 }
-function taLegendCa(ts) {
-  var N = CFG.ns, o = state.legendOffCa || {}, u = 0, c = 0, i;
-  for (i = 0; i < ts.length; i++) { u += ts[i].users; c += Math.min(ts[i].users, ts[i].ca_u || 0); }
-  var a = taArea(), src = a.saved.length ? (a.saved.length === a.ids.length ? 'ЦА, подтверждённая владельцем' : 'у ' + a.saved.length + ' из ' + a.ids.length + ' отчётов — ЦА владельца, у остальных — по правам')
+function taLegendCa() {
+  var N = CFG.ns, o = state.legendOffCa || {}, a = taArea();
+  var src = a.saved.length ? (a.saved.length === a.ids.length ? 'ЦА, подтверждённая владельцем' : 'у ' + a.saved.length + ' из ' + a.ids.length + ' отчётов — ЦА владельца, у остальных — по правам')
     : (caModeNow() === 'cond' ? 'ЦА по условиям строки' : 'ЦА по правам доступа');
-  var leg = [{ k: 'ca', l: 'Из ЦА', t: 'Люди целевой аудитории, заходившие в этом шаге (' + src + ').' }, { k: 'out', l: 'Вне ЦА', t: 'Остальные пользователи шага.' }];
+  var leg = [{ k: 'ca', l: 'Из ЦА', t: 'Люди целевой аудитории, заходившие в этом шаге (' + src + '). Доля в шаге — в подсказке столбика.' }, { k: 'out', l: 'Вне ЦА', t: 'Остальные пользователи шага.' }];
   var h = '';
-  for (i = 0; i < leg.length; i++) {
+  for (var i = 0; i < leg.length; i++) {
     h += '<button class="' + N + '-leg' + (o[leg[i].k] ? ' off' : '') + '" data-legca="' + leg[i].k + '" type="button"' +
       tip({ title: leg[i].l, text: leg[i].t, note: o[leg[i].k] ? 'Клик — вернуть на график' : 'Клик — убрать с графика' }) + '><i style="background:' + TA_COL[leg[i].k] + '"></i>' + leg[i].l + '</button>';
   }
-  return h + (u ? '<span class="' + N + '-leg pa-next-dsplit-share"' + tip({ title: 'Доля ЦА в столбиках', text: 'Сумма по шагам: сколько посещений шагов приходится на людей ЦА (' + src + ').' }) + '>ЦА — <b>' + pct(c / u * 100, 0) + '</b></span>' : '');
+  return h;
 }
 // Карточка ЦА вкладки «Настрой свою ЦА» и «Путь ЦА», когда ЦА области — сохранённая владельцем (без своих условий строки).
 function taCard() {

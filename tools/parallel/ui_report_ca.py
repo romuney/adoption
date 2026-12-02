@@ -14,7 +14,7 @@ CSS = (
     '.pa-next-head .phead-ttl b em.ta{color:#0a6b2f;background:#e3f6e9}'
     '.pa-next-head .phead-ttl b em.ta.warn{color:#8a5a00;background:#fffaf1;box-shadow:inset 0 0 0 1px #f0dcb4}'
     '.pa-next-cat .prb-rflag.ta{background:#e3f6e9;color:#0a6b2f}'
-    '.pa-next-cat td.pa-next-cov-ok{color:#0a6b2f;font-weight:700;white-space:nowrap}.pa-next-cat .pa-next-cov-chk{font-style:normal;font-size:10px;margin-right:3px}'
+    '.pa-next-cat td.pa-next-cov-ok{color:#0a7a35;font-weight:700}'
     '.pa-next-cat td.pa-next-cov-acc{color:#a0a6b1}'
     '.pa-next-cat .prb-rflag.ta.warn{background:#fffaf1;color:#8a5a00}'
     # вкладка «Настрой свою ЦА»: гаечный ключ и синий цвет — здесь можно что-то сделать
@@ -67,7 +67,7 @@ function covCellHtml(x) {
   if (taCustom()) return '<td>' + v + '</td>';
   var ti = window.__paNext && window.__paNext.taInfo ? window.__paNext.taInfo(x.id) : null;
   if (ti && ti.server) return '<td class="pa-next-cov-ok"' + tip({ title: 'ЦА подтверждена владельцем · v' + ti.v, text: ti.conds || '', rows: [{ label: 'Охват', value: v }, { label: 'Утвердил', value: ti.by || '—' }],
-    note: 'Процент — от ЦА, которую задал владелец отчёта: на него можно опираться и сравнивать с другими отчётами.' }) + '><i class="pa-next-cov-chk" aria-label="подтверждена владельцем">✓</i>' + v + '</td>';
+    note: 'Процент — от ЦА, которую задал владелец отчёта: на него можно опираться и сравнивать с другими отчётами.' }) + ' aria-label="' + v + ', ЦА подтверждена владельцем">' + v + '</td>';
   return '<td class="pa-next-cov-acc"' + tip({ title: 'ЦА по правам доступа', text: 'Владелец не подтвердил ЦА отчёта — процент от всех, у кого есть доступ. Для решений ориентируйся на проценты с ✓.' }) + '>' + v + '</td>';
 }
 '''
@@ -115,7 +115,7 @@ def augment_report_ca_one(source, module_text=None):
     if module_text is None:
         return s
     s = _replace(s, 'function usersChartSvg(ts, grain, zw) {\n  var C = CFG.colors, n = ts.length;',
-                 module_text + '\nfunction usersChartSvg(ts, grain, zw) {\n  if (dynSplit() === \'ca\') ts = taSplitTs(ts);\n  var C = CFG.colors, n = ts.length;', 'users chart')
+                 module_text + '\nfunction usersChartSvg(ts, grain, zw) {\n  if (taSplitPend()) return pvPendHtml(\'Разбивка по ЦА\');\n  if (dynSplit() === \'ca\') ts = taSplitTs(ts);\n  var C = CFG.colors, n = ts.length;', 'users chart')
     s = _replace(s, 'function stackAct(p) {\n', 'function stackAct(p) {\n  if (p.__ca) return taStack(p);\n', 'stack')
     s = _replace(s, '    var segs = p.nohist ? ', '    var segs = p.__ca ? taSegs(p, topU, pH) : p.nohist ? ', 'segments')
     s = _replace(s, 'bk.push({ k: p.k, u: p.users, nu: p.new_u, re: p.react_u, rt: p.ret, v: p.views, nh: p.nohist ? 1 : 0 });',
@@ -127,7 +127,7 @@ def augment_report_ca_one(source, module_text=None):
                  "  var rows = [{ label: 'Всего', value: nf(bk.u) }];\n  if (bk.nh)", 'bar tip')
     s = _replace(s, "  var C = CFG.colors, off = state.legendOff;\n  var newLabel = o.newLabel || 'Новые';",
                  "  var SPL = dynSplit(), TOG = taSplitOk() ? taSplitTog(SPL) : '';\n"
-                 "  if (SPL === 'ca') return '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Из ЦА и вне ЦА\">' + TOG + taLegendCa(taSplitTs(ts)) + '</div>';\n"
+                 "  if (SPL === 'ca') return '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Из ЦА и вне ЦА\">' + TOG + taLegendCa() + '</div>';\n"
                  "  var C = CFG.colors, off = state.legendOff;\n  var newLabel = o.newLabel || 'Новые';", 'legend split')
     s = _replace(s, "  var h = '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Ступени стека\">';",
                  "  var h = '<div class=\"' + CFG.ns + '-legend\" role=\"group\" aria-label=\"Ступени стека\">' + TOG;", 'legend toggle')
@@ -154,7 +154,7 @@ def augment_report_ca_cat(source):
     s = _replace(s, "function covCellHtml(x) {\n  if (x.cov == null || x.k.ca_wide) return '<td><span class=\"mut\">—</span></td>';\n  return '<td>' + pct(x.cov, x.cov < 10 ? 1 : 0) + '</td>';\n}",
                  COV_CELL, 'coverage cell')
     s = _replace(s, "text: 'Доля целевой аудитории отчёта, открывавшая его за период.', note: '«—» — доступ почти у всей компании или прав нет.' }",
-                 "text: 'Доля целевой аудитории отчёта, открывавшая его за период. ✓ — по ЦА, которую подтвердил владелец отчёта: на эти проценты можно опираться и сравнивать отчёты. Бледные — по правам доступа.', note: '«—» — доступ почти у всей компании или прав нет.' }",
+                 "text: 'Доля целевой аудитории отчёта, открывавшая его за период. Зелёные — по ЦА, которую подтвердил владелец отчёта: на них можно опираться и сравнивать отчёты. Серые — по правам доступа.', note: '«—» — доступ почти у всей компании или прав нет.' }",
                  'coverage header')
     # Иконка ссылки у отчёта (02.12): открыть отчёт в новой вкладке через openLink Proteus; Alt+клик или нет openLink —
     # прежнее копирование адреса. Относительный путь Proteus разрешает к своему адресу (разрешённый домен).
